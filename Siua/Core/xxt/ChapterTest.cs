@@ -233,7 +233,9 @@ public sealed partial class XxtQuestion
         ILocator Input,
         bool RequiresEditor,
         string? FieldId = null,
-        string? MirrorId = null);
+        string? MirrorId = null,
+        ILocator? EditorFrame = null,
+        ILocator? Mirror = null);
 
     public XxtQuestion(ILocator container)
     {
@@ -338,44 +340,43 @@ public sealed partial class XxtQuestion
 
     private async Task LoadBlanksAsync(CancellationToken cancellationToken)
     {
-        var size = _container.Locator("input[type=hidden][name^=tiankongsize]").First;
-        int? expectedCount = null;
-        if (await size.CountAsync() > 0)
-        {
-            if (!int.TryParse(await size.GetAttributeAsync("value"), out var count) || count <= 0)
-                throw new PlaywrightException("填空题的空格数量字段无效，停止填写。");
-            expectedCount = count;
-        }
-
+        var sizes = _container.Locator("input[type=hidden][name^=tiankongsize]");
         var blankItems = _container.Locator(".Zy_ulTk .blankItemDiv");
-        if (await blankItems.CountAsync() > 0 ||
+        var (expectedCount, invalid) = await ReadDeclaredBlankCountAsync(sizes, cancellationToken);
+        var itemCount = await blankItems.CountAsync().WaitAsync(cancellationToken);
+        if (invalid && !await HasNumberedBlankItemsAsync(blankItems, cancellationToken))
+            throw new PlaywrightException("填空题的空格数量字段无效，且没有可确认的连续编号答题区，停止填写。");
+
+        if (itemCount > 0 ||
             (expectedCount.HasValue && await _container.Locator(".Zy_ulTk").CountAsync() > 0))
         {
             if (expectedCount.HasValue)
                 await blankItems.Nth(expectedCount.Value - 1).WaitForAsync(new LocatorWaitForOptions
                 {
                     State = WaitForSelectorState.Attached
-                });
+                }).WaitAsync(cancellationToken);
 
-            var count = await blankItems.CountAsync();
+            var count = await blankItems.CountAsync().WaitAsync(cancellationToken);
             for (var index = 0; index < count; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var item = blankItems.Nth(index);
-                var field = item.Locator("textarea[id^=answerEditor]").First;
+                var fields = item.Locator("textarea[id^=answerEditor]");
                 var mirror = item.Locator(".InpDIV").First;
-                if (await field.CountAsync() > 0)
+                var fieldCount = await fields.CountAsync().WaitAsync(cancellationToken);
+                if (fieldCount > 0)
                 {
-                    var editorFrame = item.Locator(".edui-editor-iframeholder iframe, iframe[id^=ueditor_]").First;
-                    // 未激活的编辑器可能先显示答案预览，点击该空后才创建/显示 iframe。
-                    if (!await editorFrame.IsVisibleAsync() && await mirror.IsVisibleAsync())
-                        await mirror.ClickAsync();
-                    await editorFrame.WaitForAsync();
+                    var frames = item.Locator(".edui-editor-iframeholder iframe, iframe[id^=ueditor_]");
+                    if (fieldCount != 1)
+                        throw new PlaywrightException($"填空题第 {index + 1} 个空有多个提交字段，停止填写。");
+                    await ActivateBlankEditorAsync(frames.First, mirror, cancellationToken);
+                    if (await frames.CountAsync().WaitAsync(cancellationToken) != 1)
+                        throw new PlaywrightException($"填空题第 {index + 1} 个空没有唯一的编辑器，停止填写。");
                     await AddEditorBlankAsync(
-                        editorFrame,
-                        await field.GetAttributeAsync("id"),
+                        frames.First,
+                        await fields.First.GetAttributeAsync("id"),
                         await mirror.CountAsync() > 0 ? await mirror.GetAttributeAsync("id") : null,
-                        cancellationToken);
+                        cancellationToken, mirror);
                 }
                 else
                 {
@@ -391,8 +392,51 @@ public sealed partial class XxtQuestion
             await LoadBlankControlsAsync(_container, cancellationToken);
         }
 
+        if (invalid)
+        {
+            // 编辑器激活期间可能补齐数量字段或增减答题区，重新核对后再交给答题流程。
+            var (updatedCount, _) = await ReadDeclaredBlankCountAsync(sizes, cancellationToken);
+            expectedCount = updatedCount;
+            if (await blankItems.CountAsync().WaitAsync(cancellationToken) != BlankCount ||
+                !await HasNumberedBlankItemsAsync(blankItems, cancellationToken))
+                throw new PlaywrightException("填空题答题区在加载期间发生变化，停止填写。");
+        }
         if (expectedCount.HasValue && expectedCount.Value != BlankCount)
-            throw new PlaywrightException($"填空题声明 {expectedCount} 个空，但只识别到 {BlankCount} 个答题框，停止填写。");
+            throw new PlaywrightException($"填空题声明 {expectedCount} 个空，实际识别到 {BlankCount} 个答题框，停止填写。");
+    }
+
+    private static async Task<(int? Count, bool Invalid)> ReadDeclaredBlankCountAsync(
+        ILocator fields, CancellationToken cancellationToken)
+    {
+        var values = await fields.EvaluateAllAsync<string[]>("fields => fields.map(field => field.value)")
+            .WaitAsync(cancellationToken);
+        int? count = null;
+        foreach (var value in values)
+        {
+            if (!int.TryParse(value, out var candidate) || candidate <= 0) continue;
+            if (count.HasValue && count != candidate)
+                throw new PlaywrightException("填空题有多个互相冲突的空格数量字段，停止填写。");
+            count = candidate;
+        }
+        return (count, values.Length > 0 && !count.HasValue);
+    }
+
+    private static Task<bool> HasNumberedBlankItemsAsync(ILocator items, CancellationToken cancellationToken) =>
+        items.EvaluateAllAsync<bool>("""
+            items => items.length > 0 && items.every((item, index) => {
+                const label = item.querySelector(':scope > .tiankong');
+                const number = /^\s*第\s*(\d+)\s*空\s*[:：]?\s*$/.exec(label?.textContent || '');
+                return number !== null && Number(number[1]) === index + 1;
+            })
+            """).WaitAsync(cancellationToken);
+
+    private static async Task ActivateBlankEditorAsync(ILocator frame, ILocator mirror, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        // 只有当前空的编辑器可见时，通过该空的预览区重新激活。
+        if (!await frame.IsVisibleAsync() && await mirror.IsVisibleAsync())
+            await mirror.ClickAsync().WaitAsync(cancellationToken);
+        await frame.WaitForAsync().WaitAsync(cancellationToken);
     }
 
     private async Task LoadBlankControlsAsync(ILocator scope, CancellationToken cancellationToken)
@@ -435,7 +479,8 @@ public sealed partial class XxtQuestion
         ILocator iframe,
         string? fieldId,
         string? mirrorId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ILocator? mirror = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var handle = await iframe.ElementHandleAsync();
@@ -453,7 +498,7 @@ public sealed partial class XxtQuestion
                     typeof editor.sync === 'function')
             """);
         cancellationToken.ThrowIfCancellationRequested();
-        _blanks.Add(new BlankInput(frame.Locator("body"), true, fieldId, mirrorId));
+        _blanks.Add(new BlankInput(frame.Locator("body"), true, fieldId, mirrorId, iframe, mirror));
     }
 
     public async Task FillBlanksAsync(
@@ -493,6 +538,8 @@ public sealed partial class XxtQuestion
             var blank = _blanks[index];
             if (onlyMismatches && await BlankMatchesAsync(blank, answers[index]))
                 continue;
+            if (blank.EditorFrame is not null && blank.Mirror is not null)
+                await ActivateBlankEditorAsync(blank.EditorFrame, blank.Mirror, cancellationToken);
             await blank.Input.FillAsync(answers[index]);
             // fill 会触发 input，但部分页面在 change/blur 或 UEditor contentchange
             // 时才保存答案。富文本必须同步并检查真实表单值，不能只改 iframe DOM。
