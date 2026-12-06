@@ -15,6 +15,7 @@ namespace Siua.Services;
 internal sealed class SettingsStorageService
 {
     private const string SettingsFileName = "settings.json";
+    private const string DataDirectoryPointerFileName = "data-dir.txt";
     private const string ApplicationDirectoryName = "Siua";
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
@@ -157,12 +158,84 @@ internal sealed class SettingsStorageService
     private static bool PathsEqual(string left, string right) =>
         Path.GetFullPath(left).Equals(Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
 
+    public static string BootstrapDirectory
+    {
+        get
+        {
+            var localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var root = string.IsNullOrWhiteSpace(localApplicationData)
+                ? AppContext.BaseDirectory
+                : localApplicationData;
+            return Path.Combine(root, ApplicationDirectoryName);
+        }
+    }
+
+    public static bool TrySetCustomDataDirectory(string targetDirectory, string? currentSettingsFile, out string? error)
+    {
+        error = null;
+        if (string.IsNullOrWhiteSpace(targetDirectory))
+        {
+            error = "数据目录路径不能为空";
+            return false;
+        }
+
+        try
+        {
+            string fullTarget = Path.GetFullPath(targetDirectory.Trim());
+            Directory.CreateDirectory(fullTarget);
+
+            Directory.CreateDirectory(BootstrapDirectory);
+            string pointerPath = Path.Combine(BootstrapDirectory, DataDirectoryPointerFileName);
+            string defaultDir = Path.GetFullPath(BootstrapDirectory);
+            if (PathsEqual(fullTarget, defaultDir))
+            {
+                if (File.Exists(pointerPath))
+                    File.Delete(pointerPath);
+            }
+            else
+            {
+                File.WriteAllText(pointerPath, fullTarget, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            }
+
+            string targetSettings = Path.Combine(fullTarget, SettingsFileName);
+            if (!File.Exists(targetSettings) &&
+                !string.IsNullOrWhiteSpace(currentSettingsFile) &&
+                File.Exists(currentSettingsFile))
+            {
+                File.Copy(currentSettingsFile, targetSettings, overwrite: false);
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
     private static string GetDefaultStorageDirectory()
     {
-        var localApplicationData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var root = string.IsNullOrWhiteSpace(localApplicationData)
-            ? AppContext.BaseDirectory
-            : localApplicationData;
-        return Path.Combine(root, ApplicationDirectoryName);
+        string bootstrap = BootstrapDirectory;
+        try
+        {
+            string pointerPath = Path.Combine(bootstrap, DataDirectoryPointerFileName);
+            if (File.Exists(pointerPath))
+            {
+                string? configured = File.ReadAllText(pointerPath, Encoding.UTF8).Trim();
+                if (!string.IsNullOrWhiteSpace(configured))
+                {
+                    string full = Path.GetFullPath(configured);
+                    Directory.CreateDirectory(full);
+                    return full;
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            Debug.WriteLine($"Failed to resolve custom data directory: {exception}");
+        }
+
+        return bootstrap;
     }
 }

@@ -3,17 +3,14 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
-using Avalonia.Controls.Notifications;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Siua.Common;
-using SukiUI.Controls;
-using SukiUI.Toasts;
 
 namespace Siua.ViewModels;
 
 /// <summary>管理当前平台的课程地址列表。</summary>
-public partial class CourseEditViewModel:ViewModelBase
+public partial class CourseEditViewModel : ViewModelBase
 {
     public Action? RequestClose;
     public string[] Platforms { get; } = [LearningPlatformCatalog.XueXiTong, LearningPlatformCatalog.ZhiHuiShu];
@@ -24,12 +21,13 @@ public partial class CourseEditViewModel:ViewModelBase
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(AddCourseCommand))]
     [NotifyPropertyChangedFor(nameof(CourseValidationMessage))]
+    [NotifyPropertyChangedFor(nameof(IsCourseInputError))]
     private string? _newCourse;
-    [ObservableProperty] private bool _isSaving;
+
     [ObservableProperty]
-    private  GlobalSettings _settings;
+    private GlobalSettings _settings;
     private ObservableCollection<string> _observedCourses;
-    
+
     public CourseEditViewModel(GlobalSettings globalSettings)
     {
         _settings = globalSettings;
@@ -37,6 +35,7 @@ public partial class CourseEditViewModel:ViewModelBase
         _observedCourses.CollectionChanged += OnCoursesChanged;
         Settings.PropertyChanged += OnSettingsPropertyChanged;
     }
+
     public string CourseValidationMessage
     {
         get
@@ -53,6 +52,22 @@ public partial class CourseEditViewModel:ViewModelBase
                 : $"地址将保存到「{Settings.CurrentPlatform}」课程列表";
         }
     }
+
+    public bool IsCourseInputError
+    {
+        get
+        {
+            var course = NewCourse?.Trim();
+            if (string.IsNullOrWhiteSpace(course))
+                return false;
+            if (!LearningPlatformCatalog.TryValidateCourseUrl(
+                    Settings.CurrentPlatform, course, out var normalized, out _))
+                return true;
+            return Settings.Courses.Any(existing =>
+                string.Equals(existing, normalized, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     partial void OnSelectedCourseChanged(string? value)
     {
         if (value is not null)
@@ -95,6 +110,20 @@ public partial class CourseEditViewModel:ViewModelBase
     }
 
     [RelayCommand]
+    public void RemoveSpecificCourse(string? course)
+    {
+        if (string.IsNullOrWhiteSpace(course))
+            return;
+
+        Settings.Courses.Remove(course);
+        if (string.Equals(SelectedCourse, course, StringComparison.Ordinal))
+        {
+            SelectedCourse = null;
+            NewCourse = string.Empty;
+        }
+    }
+
+    [RelayCommand]
     private void Close() => RequestClose?.Invoke();
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs eventArgs)
@@ -111,6 +140,7 @@ public partial class CourseEditViewModel:ViewModelBase
         if (eventArgs.PropertyName is nameof(GlobalSettings.Courses) or nameof(GlobalSettings.CurrentPlatform))
         {
             OnPropertyChanged(nameof(CourseValidationMessage));
+            OnPropertyChanged(nameof(IsCourseInputError));
             AddCourseCommand.NotifyCanExecuteChanged();
         }
     }
@@ -118,6 +148,7 @@ public partial class CourseEditViewModel:ViewModelBase
     private void OnCoursesChanged(object? sender, NotifyCollectionChangedEventArgs eventArgs)
     {
         OnPropertyChanged(nameof(CourseValidationMessage));
+        OnPropertyChanged(nameof(IsCourseInputError));
         AddCourseCommand.NotifyCanExecuteChanged();
     }
 }

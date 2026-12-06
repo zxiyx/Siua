@@ -1,0 +1,317 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Siua.ViewModels"
+             xmlns:ctrl="using:Siua.Controls"
+             xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Siua.Views.Pages.Pix2TextView"
+             x:DataType="vm:Pix2TextViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="32,4,32,28" Spacing="16">
+      <!-- Page Header -->
+      <ctrl:TuiPageHeader Title="Pix2Text"
+                          Subtitle="管理本地识图服务、运行环境与版本">
+        <Button Classes="tui-btn outline compact"
+                Command="{Binding RefreshAllCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <icons:MaterialIcon Kind="Refresh" Width="15" Height="15" VerticalAlignment="Center"/>
+            <TextBlock Text="刷新" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+      </ctrl:TuiPageHeader>
+
+      <!-- Progress Card -->
+      <Border IsVisible="{Binding ShowProgressPanel}"
+              Classes="tui-panel"
+              Padding="20,16">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <TextBlock Text="{Binding OperationTitle}"
+                       FontWeight="SemiBold"
+                       VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1"
+                       Text="{Binding OperationStatus}"
+                       Classes="muted"
+                       VerticalAlignment="Center"/>
+          </Grid>
+          <ProgressBar Classes="tui-progress"
+                       Minimum="0"
+                       Maximum="100"
+                       Value="{Binding ProgressValue}"
+                       IsIndeterminate="{Binding IsProgressIndeterminate}"/>
+        </StackPanel>
+      </Border>
+
+      <!-- Error Notice -->
+      <ctrl:TuiBanner IsVisible="{Binding HasErrorMessage}"
+                      Severity="Error"
+                      Message="{Binding ErrorMessage}"/>
+
+      <!-- Section 1: Pix2Text & Environment Components -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <TextBlock Text="服务与环境"
+                     Classes="section-title"
+                     Margin="20,16,20,12"/>
+
+          <Border Classes="tui-divider"/>
+
+          <!-- Component 1: Pix2Text Service -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
+            <StackPanel Spacing="4" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Pix2Text" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Border Classes="tui-badge"
+                        Classes.success="{Binding IsServiceRunning}"
+                        Classes.info="{Binding IsStartingService}"
+                        VerticalAlignment="Center">
+                  <TextBlock Text="{Binding ServiceBadgeText}"
+                             Classes="badge-text"
+                             Classes.success="{Binding IsServiceRunning}"
+                             Classes.info="{Binding IsStartingService}"
+                             FontSize="11"/>
+                </Border>
+              </StackPanel>
+              <TextBlock Text="{Binding ServiceSubtitle}" Classes="muted"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button Classes="tui-btn compact"
+                      Command="{Binding StartServiceCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <icons:MaterialIcon Kind="PlayOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                  <TextBlock Text="启动服务" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="tui-btn outline compact"
+                      Command="{Binding StopServiceCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <icons:MaterialIcon Kind="Stop" Width="14" Height="14" VerticalAlignment="Center"/>
+                  <TextBlock Text="停止" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <!-- Component 2: Python 3.11 Runtime -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
+            <StackPanel Spacing="4" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Python" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Border Classes="tui-badge"
+                        Classes.success="{Binding IsPythonInstalled}"
+                        VerticalAlignment="Center">
+                  <TextBlock Text="{Binding PythonBadgeText}"
+                             Classes="badge-text"
+                             Classes.success="{Binding IsPythonInstalled}"
+                             FontSize="11"/>
+                </Border>
+              </StackPanel>
+              <TextBlock Text="{Binding PythonSubtitle}" Classes="muted"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <Button Classes="tui-btn ghost square"
+                      Command="{Binding RepairEnvironmentCommand}"
+                      ToolTip.Tip="安装或修复 Python 3.11 运行环境">
+                <icons:MaterialIcon Kind="Refresh" Width="16" Height="16"/>
+              </Button>
+              <Border Width="1" Height="14" Background="{DynamicResource TuiLine}" Margin="2,0" VerticalAlignment="Center"/>
+              <Button Classes="tui-btn ghost square"
+                      Command="{Binding UninstallRuntimeCommand}"
+                      ToolTip.Tip="删除 Pix2TextRuntime">
+                <icons:MaterialIcon Kind="DeleteOutline" Width="16" Height="16" Foreground="{DynamicResource TuiDanger}"/>
+              </Button>
+            </StackPanel>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <!-- Component 3: uv -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
+            <StackPanel Spacing="4" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="uv" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Border Classes="tui-badge"
+                        Classes.success="{Binding IsUvInstalled}"
+                        VerticalAlignment="Center">
+                  <TextBlock Text="{Binding UvBadgeText}"
+                             Classes="badge-text"
+                             Classes.success="{Binding IsUvInstalled}"
+                             FontSize="11"/>
+                </Border>
+              </StackPanel>
+              <TextBlock Text="{Binding UvSubtitle}" Classes="muted"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <Button Classes="tui-btn ghost square"
+                      Command="{Binding RepairEnvironmentCommand}"
+                      ToolTip.Tip="安装或修复 uv 工具">
+                <icons:MaterialIcon Kind="Refresh" Width="16" Height="16"/>
+              </Button>
+              <Border Width="1" Height="14" Background="{DynamicResource TuiLine}" Margin="2,0" VerticalAlignment="Center"/>
+              <Button Classes="tui-btn ghost square"
+                      Command="{Binding RemoveLocalUvCommand}"
+                      ToolTip.Tip="删除 Siua 内置 uv">
+                <icons:MaterialIcon Kind="DeleteOutline" Width="16" Height="16" Foreground="{DynamicResource TuiDanger}"/>
+              </Button>
+            </StackPanel>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <!-- Component 4: Inference Dependencies -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
+            <StackPanel Spacing="4" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="核心识别依赖" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Border Classes="tui-badge"
+                        Classes.success="{Binding AreDependenciesReady}"
+                        VerticalAlignment="Center">
+                  <TextBlock Text="{Binding DependenciesBadgeText}"
+                             Classes="badge-text"
+                             Classes.success="{Binding AreDependenciesReady}"
+                             FontSize="11"/>
+                </Border>
+              </StackPanel>
+              <TextBlock Text="{Binding DependenciesSubtitle}" Classes="muted"/>
+            </StackPanel>
+
+            <Button Grid.Column="1"
+                    Classes="tui-btn ghost square"
+                    Command="{Binding RepairEnvironmentCommand}"
+                    ToolTip.Tip="校验或修复兼容依赖"
+                    VerticalAlignment="Center">
+              <icons:MaterialIcon Kind="Refresh" Width="16" Height="16"/>
+            </Button>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Section 2: Downloaded Versions -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <TextBlock Text="已下载版本"
+                     Classes="section-title"
+                     Margin="20,16,20,12"/>
+
+          <ItemsControl ItemsSource="{Binding InstalledVersions}"
+                        IsVisible="{Binding HasInstalledVersions}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:InstalledPix2TextVersionItem">
+                <StackPanel>
+                  <Border Classes="tui-divider"/>
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
+                    <StackPanel Spacing="4" VerticalAlignment="Center">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding DisplayVersion}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Border Classes="tui-badge success" VerticalAlignment="Center">
+                          <TextBlock Text="当前环境" Classes="badge-text success" FontSize="11"/>
+                        </Border>
+                        <Border Classes="tui-badge info"
+                                IsVisible="{Binding IsRecommended}"
+                                VerticalAlignment="Center">
+                          <TextBlock Text="推荐兼容" Classes="badge-text info" FontSize="11"/>
+                        </Border>
+                      </StackPanel>
+                      <TextBlock Text="{Binding LocationText}"
+                                 Classes="muted mono"
+                                 TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+
+                    <Button Grid.Column="1"
+                            Classes="tui-btn ghost square"
+                            x:CompileBindings="False"
+                            Command="{Binding $parent[UserControl].DataContext.UninstallRuntimeCommand}"
+                            ToolTip.Tip="卸载当前版本环境"
+                            VerticalAlignment="Center">
+                      <icons:MaterialIcon Kind="DeleteOutline" Width="16" Height="16" Foreground="{DynamicResource TuiDanger}"/>
+                    </Button>
+                  </Grid>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <StackPanel IsVisible="{Binding !HasInstalledVersions}">
+            <Border Classes="tui-divider"/>
+            <TextBlock Text="尚未下载 Pix2Text，可在下方可下载版本列表中选择安装。"
+                       Classes="muted"
+                       Margin="20,16"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Section 3: Available Versions -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="20,16,20,12">
+            <TextBlock Text="可下载版本"
+                       Classes="section-title"
+                       VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1"
+                       IsVisible="{Binding HasCatalogNotice}"
+                       Text="{Binding CatalogNotice}"
+                       Classes="muted"
+                       VerticalAlignment="Center"/>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <!-- Loading Spinner / Progress Bar -->
+          <StackPanel IsVisible="{Binding IsLoadingAvailableVersions}"
+                      HorizontalAlignment="Center"
+                      Spacing="10"
+                      Margin="20,30">
+            <ProgressBar Classes="tui-progress"
+                         Width="200"
+                         IsIndeterminate="True"/>
+            <TextBlock Text="正在获取可下载版本列表…"
+                       Classes="muted"
+                       HorizontalAlignment="Center"/>
+          </StackPanel>
+
+          <!-- Downloadable Version Rows -->
+          <ItemsControl IsVisible="{Binding !IsLoadingAvailableVersions}"
+                        ItemsSource="{Binding AvailableVersions}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:DownloadablePix2TextVersionItem">
+                <StackPanel>
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
+                    <StackPanel Spacing="4" VerticalAlignment="Center">
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding DisplayVersion}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Border Classes="tui-badge info"
+                                IsVisible="{Binding IsRecommended}"
+                                VerticalAlignment="Center">
+                          <TextBlock Text="推荐兼容" Classes="badge-text info" FontSize="11"/>
+                        </Border>
+                        <Border Classes="tui-badge success"
+                                IsVisible="{Binding IsInstalled}"
+                                VerticalAlignment="Center">
+                          <TextBlock Text="已下载" Classes="badge-text success" FontSize="11"/>
+                        </Border>
+                      </StackPanel>
+                      <TextBlock Text="{Binding Subtitle}" Classes="muted"/>
+                    </StackPanel>
+
+                    <Button Grid.Column="1"
+                            Classes="tui-btn outline compact"
+                            Content="{Binding ActionText}"
+                            x:CompileBindings="False"
+                            Command="{Binding $parent[UserControl].DataContext.DownloadVersionCommand}"
+                            CommandParameter="{Binding}"
+                            VerticalAlignment="Center"/>
+                  </Grid>
+                  <Border Classes="tui-divider"/>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

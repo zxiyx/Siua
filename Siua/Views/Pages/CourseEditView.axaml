@@ -1,26 +1,113 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- xmlns:vm="using:Siua.ViewModels" xmlns:suki="https://github.com/kikipoulet/SukiUI"
- xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
- x:Class="Siua.Views.Pages.CourseEditView" x:DataType="vm:CourseEditViewModel">
- <Grid Margin="28,24" RowDefinitions="Auto,Auto,*" RowSpacing="24">
-  <Grid ColumnDefinitions="*,160" ColumnSpacing="20"><StackPanel Spacing="6"><TextBlock Text="课程管理" Classes="web-title"/><TextBlock Text="集中维护课程链接，在工作台选择需要执行的课程。" Classes="web-muted"/></StackPanel><ComboBox Grid.Column="1" ItemsSource="{Binding Platforms}" SelectedItem="{Binding Settings.CurrentPlatform}" HorizontalAlignment="Stretch" VerticalAlignment="Center"/></Grid>
-  <Border Grid.Row="1" Classes="panel">
-   <suki:BusyArea IsBusy="{Binding IsSaving}"><StackPanel Spacing="12"><TextBlock Text="添加课程" Classes="web-section"/>
-    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12"><TextBox Text="{Binding NewCourse}" PlaceholderText="粘贴进入课程后的完整地址：https://..."/><Button Grid.Column="1" Classes="web primary" Content="＋  添加课程" Command="{Binding AddCourseCommand}"/></Grid>
-    <TextBlock Text="{Binding CourseValidationMessage}" Classes="web-muted"/>
-   </StackPanel></suki:BusyArea>
-  </Border>
-  <Border Grid.Row="2" Classes="panel" Padding="0">
-   <Grid RowDefinitions="Auto,*,Auto">
-    <Border BorderBrush="{DynamicResource WebBorder}" BorderThickness="0,0,0,1" Padding="20,16"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="课程链接" Classes="web-section"/><TextBlock Grid.Column="1" Classes="web-muted"><Run Text="共 "/><Run Text="{Binding Settings.Courses.Count}"/><Run Text=" 门课程"/></TextBlock></Grid></Border>
-    <Grid Grid.Row="1" Margin="12">
-     <ListBox ItemsSource="{Binding Settings.Courses}" SelectedItem="{Binding SelectedCourse}" Classes="web-nav">
-      <ListBox.ItemTemplate><DataTemplate x:DataType="x:String"><Grid ColumnDefinitions="24,*" ColumnSpacing="12"><icons:MaterialIcon Kind="LinkVariant" Width="18" Height="18" Foreground="{DynamicResource WebMuted}"/><TextBlock Grid.Column="1" Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding}"/></Grid></DataTemplate></ListBox.ItemTemplate>
-     </ListBox>
-     <StackPanel IsVisible="{Binding !Settings.Courses.Count}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10"><icons:MaterialIcon Kind="BookOpenPageVariantOutline" Width="32" Height="32" Foreground="{DynamicResource WebMuted}" HorizontalAlignment="Center"/><TextBlock Text="还没有课程链接" Classes="web-section" HorizontalAlignment="Center"/><TextBlock Text="在上方粘贴课程地址，添加你的第一门课程。" Classes="web-muted"/></StackPanel>
-    </Grid>
-    <Border Grid.Row="2" BorderBrush="{DynamicResource WebBorder}" BorderThickness="0,1,0,0" Padding="20,12"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="请使用课程页面地址，不要填写平台首页或登录页。" Classes="web-muted" VerticalAlignment="Center"/><Button Grid.Column="1" Classes="web danger" Content="删除选中" Command="{Binding RemoveCourseCommand}"/></Grid></Border>
-   </Grid>
-  </Border>
- </Grid>
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Siua.ViewModels"
+             xmlns:ctrl="using:Siua.Controls"
+             xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Siua.Views.Pages.CourseEditView"
+             x:DataType="vm:CourseEditViewModel">
+  <Grid Margin="32,4,32,28" RowDefinitions="Auto,Auto,*" RowSpacing="16">
+    <!-- Header -->
+    <ctrl:TuiPageHeader Grid.Row="0"
+                        Title="课程管理"
+                        Subtitle="添加各平台课程链接，在「开始刷课」中勾选使用">
+      <ListBox Classes="tui-segments"
+               ItemsSource="{Binding Platforms}"
+               SelectedItem="{Binding Settings.CurrentPlatform}"/>
+    </ctrl:TuiPageHeader>
+
+    <!-- Panel 1: Add Course -->
+    <Border Grid.Row="1" Classes="tui-panel" Padding="0">
+      <StackPanel>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,16,20,12">
+          <TextBlock Text="添加课程" Classes="section-title" VerticalAlignment="Center"/>
+          <Grid Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="{Binding CourseValidationMessage}"
+                       IsVisible="{Binding !IsCourseInputError}"
+                       Classes="muted"/>
+            <TextBlock Text="{Binding CourseValidationMessage}"
+                       IsVisible="{Binding IsCourseInputError}"
+                       Foreground="{DynamicResource TuiDanger}"
+                       FontSize="12"/>
+          </Grid>
+        </Grid>
+
+        <Border Classes="tui-divider"/>
+
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="20,14">
+          <TextBox Text="{Binding NewCourse}"
+                   PlaceholderText="粘贴进入课程学习页后的完整 HTTP(S) 地址：https://..."/>
+          <Button Grid.Column="1"
+                  Classes="tui-btn primary compact"
+                  Content="添加课程"
+                  Command="{Binding AddCourseCommand}"/>
+        </Grid>
+      </StackPanel>
+    </Border>
+
+    <!-- Panel 2: Course List -->
+    <Border Grid.Row="2" Classes="tui-panel" Padding="0">
+      <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="20,16,20,12">
+          <TextBlock Text="课程列表" Classes="section-title" VerticalAlignment="Center"/>
+          <Border Grid.Column="1" Classes="tui-badge" VerticalAlignment="Center">
+            <TextBlock Classes="badge-text">
+              <Run Text="共 "/><Run Text="{Binding Settings.Courses.Count}" FontWeight="SemiBold"/><Run Text=" 门课程"/>
+            </TextBlock>
+          </Border>
+        </Grid>
+
+        <Border Grid.Row="1" Classes="tui-divider"/>
+
+        <Grid Grid.Row="2" Margin="12,8">
+          <ListBox ItemsSource="{Binding Settings.Courses}"
+                   SelectedItem="{Binding SelectedCourse}"
+                   Classes="tui-list"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                  <icons:MaterialIcon Kind="LinkVariant" Width="15" Height="15"
+                                      Foreground="{DynamicResource TuiSubtle}" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="{Binding}" Classes="mono"
+                             TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                             ToolTip.Tip="{Binding}" VerticalAlignment="Center"/>
+                  <Button Grid.Column="2"
+                          Classes="tui-btn ghost square"
+                          x:CompileBindings="False"
+                          Command="{Binding $parent[UserControl].DataContext.RemoveSpecificCourseCommand}"
+                          CommandParameter="{Binding}"
+                          ToolTip.Tip="移除此课程"
+                          VerticalAlignment="Center">
+                    <icons:MaterialIcon Kind="DeleteOutline" Width="16" Height="16"
+                                        Foreground="{DynamicResource TuiDanger}"/>
+                  </Button>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <StackPanel IsVisible="{Binding !Settings.Courses.Count}"
+                      VerticalAlignment="Center"
+                      HorizontalAlignment="Center"
+                      Spacing="8">
+            <icons:MaterialIcon Kind="BookOpenPageVariantOutline" Width="26" Height="26"
+                                Foreground="{DynamicResource TuiSubtle}" HorizontalAlignment="Center"/>
+            <TextBlock Text="还没有课程链接" Classes="section-title" HorizontalAlignment="Center"/>
+            <TextBlock Text="在上方粘贴课程地址，添加当前平台的第一门课程。" Classes="muted" HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Grid>
+
+        <Border Grid.Row="3" Classes="tui-divider"/>
+
+        <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Margin="20,11">
+          <TextBlock Text="请使用进入课程学习页后的具体地址，不要填写平台首页或登录页。"
+                     Classes="muted" FontSize="11.5" VerticalAlignment="Center"/>
+          <Button Grid.Column="1"
+                  Classes="tui-btn danger compact"
+                  Content="删除选中"
+                  Command="{Binding RemoveCourseCommand}"/>
+        </Grid>
+      </Grid>
+    </Border>
+  </Grid>
 </UserControl>

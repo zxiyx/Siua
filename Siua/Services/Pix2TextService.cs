@@ -17,6 +17,24 @@ using Siua.Interfaces;
 
 namespace Siua.Services;
 
+/// <summary>表示 Pix2Text 安装或启动阶段的实时进度。</summary>
+public sealed record Pix2TextProgress(string Stage, double? Percent, bool IsIndeterminate);
+
+/// <summary>描述本地 Pix2Text 运行环境与组件的检测快照。</summary>
+public sealed record Pix2TextEnvironmentSnapshot(
+    bool IsServiceRunning,
+    bool IsServiceInstalled,
+    bool IsUvInstalled,
+    bool IsLocalUvManaged,
+    string? UvPath,
+    bool IsPythonInstalled,
+    string? PythonPath,
+    string? PythonVersion,
+    bool AreDependenciesReady,
+    string? InstalledPix2TextVersion,
+    string RuntimeDirectory,
+    string EndpointText);
+
 /// <summary>管理 Pix2Text 的安装、运行和图像识别请求。</summary>
 public sealed class Pix2TextService : IDisposable
 {
@@ -84,6 +102,8 @@ public sealed class Pix2TextService : IDisposable
 
     public bool IsReady { get; private set; }
     public string? ErrorMessage { get; private set; }
+    public event Action<Pix2TextProgress>? ProgressChanged;
+    public event Action? StateChanged;
 
     public Pix2TextService(GlobalSettings settings, ILogService logService)
         : this(settings, logService, info => new Process { StartInfo = info }, TimeSpan.FromMinutes(5))
@@ -105,22 +125,38 @@ public sealed class Pix2TextService : IDisposable
         _settings.PropertyChanged += OnSettingsPropertyChanged;
     }
 
-    public async Task<bool> InstallAsync(CancellationToken cancellationToken = default)
+    public Task<bool> InstallAsync(CancellationToken cancellationToken = default) =>
+        InstallCoreAsync(targetVersion: null, forceReinstall: false, cancellationToken);
+
+    public Task<bool> InstallVersionAsync(string? version, bool forceReinstall = false, CancellationToken cancellationToken = default) =>
+        InstallCoreAsync(version, forceReinstall, cancellationToken);
+
+    private async Task<bool> InstallCoreAsync(string? targetVersion, bool forceReinstall, CancellationToken cancellationToken)
     {
         await _startLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         using var operation = BeginOperation(cancellationToken);
+        string? normalizedVersion = string.IsNullOrWhiteSpace(targetVersion)
+            ? null
+            : targetVersion.Trim().TrimStart('v', 'V');
         try
         {
             cancellationToken = operation.Token;
+            ReportProgress("正在检测 Pix2Text 运行环境…", 10, false);
             LogInstallation("正在检测 Pix2Text 是否已安装...");
-            var existingExecutable = ResolveExecutablePath();
-            if (existingExecutable is not null &&
-                await HasServeDependenciesAsync(existingExecutable, cancellationToken).ConfigureAwait(false))
+            if (!forceReinstall)
             {
-                await SaveExecutablePathAsync(existingExecutable).ConfigureAwait(false);
-                ErrorMessage = null;
-                LogInstallation("已安装Pix2Text");
-                return true;
+                var existingExecutable = ResolveExecutablePath();
+                if (existingExecutable is not null &&
+                    (normalizedVersion is null || string.Equals(ReadInstalledPix2TextVersion(existingExecutable), normalizedVersion, StringComparison.OrdinalIgnoreCase)) &&
+                    await HasServeDependenciesAsync(existingExecutable, cancellationToken).ConfigureAwait(false))
+                {
+                    await SaveExecutablePathAsync(existingExecutable).ConfigureAwait(false);
+                    ErrorMessage = null;
+                    LogInstallation("已安装Pix2Text");
+                    ReportProgress("Pix2Text 已安装且依赖验证通过", 100, false);
+                    NotifyStateChanged();
+                    return true;
+                }
             }
 
             // 安装与启动共用锁，升级文件前仅停止本软件拥有的服务进程。
@@ -130,6 +166,7 @@ public sealed class Pix2TextService : IDisposable
             var scriptPath = Path.Combine(Path.GetTempPath(), $"Siua-Pix2Text-{Guid.NewGuid():N}.ps1");
             try
             {
+                ReportProgress("准备安装脚本与镜像源…", 20, false);
                 await using (var source = typeof(Pix2TextService).Assembly.GetManifestResourceStream("Siua.InstallPix2Text.ps1")
                     ?? throw new FileNotFoundException("内置 Pix2Text 安装脚本缺失。"))
                 await using (var target = File.Create(scriptPath))
@@ -151,6 +188,29 @@ public sealed class Pix2TextService : IDisposable
                 foreach (var argument in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                     scriptPath, "-InstallDirectory", installRoot, "-NoPause" })
                     info.ArgumentList.Add(argument);
+                if (normalizedVersion is not null)
+                {
+                    info.ArgumentList.Add("-Pix2TextVersion");
+                    info.ArgumentList.Add(normalizedVersion);
+                }
+                if (forceReinstall)
+                    info.ArgumentList.Add("-ForceReinstall");
+                if (!_settings.UseChinaMirrorAcceleration)
+                {
+                    if (!string.IsNullOrWhiteSpace(_settings.PyPiMirrorUrl))
+                    {
+                        info.ArgumentList.Add("-PyPiIndexUrl");
+                        info.ArgumentList.Add(_settings.PyPiMirrorUrl.Trim());
+                    }
+                    if (!string.IsNullOrWhiteSpace(_settings.GitHubMirrorUrl))
+                    {
+                        info.ArgumentList.Add("-GitHubMirrorUrl");
+                        info.ArgumentList.Add(_settings.GitHubMirrorUrl.Trim());
+                    }
+                }
+                if (_settings.IgnoreSystemPath)
+                    info.ArgumentList.Add("-IgnoreSystemPath");
+
                 using var process = _processFactory(info);
                 process.Start();
                 var output = RelayInstallerOutputAsync(process.StandardOutput);
@@ -166,12 +226,15 @@ public sealed class Pix2TextService : IDisposable
                 if (process.ExitCode != 0)
                     return InstallationFailed($"安装脚本退出码 {process.ExitCode}；详细输出见 Log 文件夹的 Pix2Text-install 日志。");
 
+                ReportProgress("正在验证 Pix2Text 服务依赖…", 92, false);
                 var executable = Path.Combine(installRoot, "Pix2TextRuntime", "Scripts", "p2t.exe");
                 if (!File.Exists(executable) || !await HasServeDependenciesAsync(executable, cancellationToken).ConfigureAwait(false))
                     return InstallationFailed("安装后服务依赖验证失败，请检查日志");
                 await SaveExecutablePathAsync(executable).ConfigureAwait(false);
                 ErrorMessage = null;
                 LogInstallation("安装完成，可以直接启动 Pix2Text，无需重启电脑");
+                ReportProgress("Pix2Text 安装完成", 100, false);
+                NotifyStateChanged();
                 return true;
             }
             finally { if (File.Exists(scriptPath)) File.Delete(scriptPath); }
@@ -180,12 +243,14 @@ public sealed class Pix2TextService : IDisposable
         {
             ErrorMessage = "Pix2Text 安装已取消";
             LogInstallation("安装已取消");
+            NotifyStateChanged();
             return false;
         }
         catch (Exception exception)
         {
             ErrorMessage = exception.Message;
             LogInstallation($"安装失败：{exception}", LogLevel.Error);
+            NotifyStateChanged();
             return false;
         }
         finally
@@ -217,9 +282,12 @@ public sealed class Pix2TextService : IDisposable
                 _process?.MarkReady();
                 IsReady = true;
                 ErrorMessage = null;
+                NotifyStateChanged();
                 return true;
             }
             IsReady = false;
+            NotifyStateChanged();
+            ReportProgress("正在启动 Pix2Text 服务并加载模型…", null, true);
             session = _process;
             if (session is { HasExited: true })
             {
@@ -249,7 +317,11 @@ public sealed class Pix2TextService : IDisposable
                     LogError(ErrorMessage);
                     return false;
                 }
-                var info = CreatePythonStartInfo(pythonExecutable);
+                var info = CreatePythonStartInfo(
+                    pythonExecutable,
+                    _settings.IgnoreSystemPath,
+                    ResolveHuggingFaceEndpoint(),
+                    ResolveProxyUrl());
                 AddProcessArguments(info, listenAddress, _settings.Pix2TextPort);
                 session = new Pix2TextProcessService(_processFactory(info), pythonExecutable);
                 _process = session;
@@ -263,6 +335,7 @@ public sealed class Pix2TextService : IDisposable
                         ErrorMessage = $"Pix2Text 服务进程已退出，退出码 {owned.ExitCode}";
                         LogError(ErrorMessage);
                     }
+                    NotifyStateChanged();
                 });
                 cancellationToken.ThrowIfCancellationRequested();
                 LogInfo($"正在启动 Pix2Text（{serviceUri.Authority}），将检查并补下载缺失的公式检测模型，首次加载可能需要较长时间...");
@@ -291,6 +364,7 @@ public sealed class Pix2TextService : IDisposable
                     if (session.HasExited) { IsReady = false; continue; }
                     ErrorMessage = null;
                     LogInfo("Pix2Text 已就绪，支持普通文字和数学公式识别");
+                    NotifyStateChanged();
                     return true;
                 }
                 await Task.Delay(500, cancellationToken).ConfigureAwait(false);
@@ -312,6 +386,7 @@ public sealed class Pix2TextService : IDisposable
         {
             StopManagedProcess();
             IsReady = false;
+            NotifyStateChanged();
             throw;
         }
         catch (Exception exception)
@@ -321,6 +396,7 @@ public sealed class Pix2TextService : IDisposable
             ErrorMessage = exception.Message;
             LogError($"Pix2Text 启动失败：{exception}{Environment.NewLine}{details}");
             StopManagedProcess();
+            NotifyStateChanged();
             return false;
         }
         finally
@@ -330,7 +406,14 @@ public sealed class Pix2TextService : IDisposable
         }
     }
 
-    internal static ProcessStartInfo CreatePythonStartInfo(string executable)
+    internal static ProcessStartInfo CreatePythonStartInfo(string executable) =>
+        CreatePythonStartInfo(executable, ignoreSystemPath: false, hfEndpoint: null, proxyUrl: null);
+
+    internal static ProcessStartInfo CreatePythonStartInfo(
+        string executable,
+        bool ignoreSystemPath,
+        string? hfEndpoint,
+        string? proxyUrl)
     {
         var directory = Path.GetDirectoryName(executable)!;
         var info = new ProcessStartInfo
@@ -344,16 +427,54 @@ public sealed class Pix2TextService : IDisposable
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
-        // 显式使用虚拟环境及其 DLL 搜索路径，不依赖安装前 Siua 继承的旧 PATH。
-        info.Environment["PATH"] = directory + Path.PathSeparator +
-            Path.GetDirectoryName(directory) + Path.PathSeparator +
-            Environment.GetEnvironmentVariable("PATH");
+        // 显式使用虚拟环境及其 DLL 搜索路径，按设置决定是否合并系统 PATH。
+        string venvScriptsAndRoot = directory + Path.PathSeparator + Path.GetDirectoryName(directory);
+        info.Environment["PATH"] = ignoreSystemPath
+            ? venvScriptsAndRoot
+            : venvScriptsAndRoot + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
         info.Environment.Remove("PYTHONHOME");
         info.Environment.Remove("PYTHONPATH");
         info.Environment["PYTHONNOUSERSITE"] = "1";
         info.Environment["PYTHONUTF8"] = "1";
         info.Environment["PYTHONUNBUFFERED"] = "1";
+        if (!string.IsNullOrWhiteSpace(hfEndpoint))
+            info.Environment["HF_ENDPOINT"] = hfEndpoint.Trim();
+        if (!string.IsNullOrWhiteSpace(proxyUrl))
+        {
+            info.Environment["HTTP_PROXY"] = proxyUrl;
+            info.Environment["HTTPS_PROXY"] = proxyUrl;
+        }
         return info;
+    }
+
+    private string? ResolveHuggingFaceEndpoint() =>
+        _settings.UseChinaMirrorAcceleration
+            ? "https://hf-mirror.com"
+            : string.IsNullOrWhiteSpace(_settings.HuggingFaceMirrorUrl) ? null : _settings.HuggingFaceMirrorUrl.Trim();
+
+    private string? ResolveProxyUrl()
+    {
+        if (_settings.UseChinaMirrorAcceleration || string.IsNullOrWhiteSpace(_settings.ProxyUrl))
+            return null;
+
+        string rawHost = _settings.ProxyUrl.Trim();
+        if (!Uri.TryCreate(rawHost, UriKind.Absolute, out Uri? uri))
+        {
+            string portPart = string.IsNullOrWhiteSpace(_settings.ProxyPort) ? "" : $":{_settings.ProxyPort.Trim()}";
+            rawHost = $"http://{rawHost}{portPart}";
+            if (!Uri.TryCreate(rawHost, UriKind.Absolute, out uri))
+                return null;
+        }
+
+        var builder = new UriBuilder(uri);
+        if (builder.Port <= 0 && int.TryParse(_settings.ProxyPort?.Trim(), out int port) && port is > 0 and <= 65535)
+            builder.Port = port;
+        if (!string.IsNullOrWhiteSpace(_settings.ProxyUsername))
+        {
+            builder.UserName = _settings.ProxyUsername.Trim();
+            builder.Password = _settings.ProxyPassword ?? string.Empty;
+        }
+        return builder.Uri.ToString();
     }
 
     private CancellationTokenSource BeginOperation(CancellationToken token)
@@ -464,9 +585,11 @@ public sealed class Pix2TextService : IDisposable
             {
                 ErrorMessage = "该端口的 Pix2Text 服务不属于当前软件进程，请在启动它的程序中停止";
                 LogError(ErrorMessage);
+                NotifyStateChanged();
                 return false;
             }
             LogInfo(stopped ? "Pix2Text 服务已停止" : "当前软件没有运行中的 Pix2Text 服务进程");
+            NotifyStateChanged();
             return true;
         }
         catch (OperationCanceledException) { throw; }
@@ -547,10 +670,343 @@ public sealed class Pix2TextService : IDisposable
     {
         while (await reader.ReadLineAsync() is { } line)
         {
-            if (!string.IsNullOrWhiteSpace(line))
-                LogInstallation(Regex.Replace(line.Trim(), @"^(?:\[[^\]]+\]\s*)?\[Pix2Text安装\]\s*", ""));
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+
+            string cleaned = Regex.Replace(line.Trim(), @"^(?:\[[^\]]+\]\s*)?\[Pix2Text安装\]\s*", "");
+            LogInstallation(cleaned);
+            UpdateProgressFromInstallerLine(cleaned);
         }
     }
+
+    private void UpdateProgressFromInstallerLine(string line)
+    {
+        if (line.Contains("安装 uv", StringComparison.OrdinalIgnoreCase))
+            ReportProgress("正在准备 uv 包管理器…", 32, false);
+        else if (line.Contains("下载 Python", StringComparison.OrdinalIgnoreCase))
+            ReportProgress("正在下载并配置 Python 3.11…", 45, false);
+        else if (line.Contains("venv", StringComparison.OrdinalIgnoreCase))
+            ReportProgress("正在创建独立虚拟环境…", 58, false);
+        else if (line.Contains("安装 Pix2Text", StringComparison.OrdinalIgnoreCase))
+            ReportProgress("正在下载安装 Pix2Text 与推理依赖…", 72, false);
+        else if (line.Contains("检查依赖一致性", StringComparison.OrdinalIgnoreCase) || line.Contains("服务依赖", StringComparison.OrdinalIgnoreCase))
+            ReportProgress("正在校验依赖兼容性…", 88, false);
+        else if (line.Contains("安装完成", StringComparison.OrdinalIgnoreCase))
+            ReportProgress("即将完成安装…", 96, false);
+    }
+
+    public async Task<Pix2TextEnvironmentSnapshot> InspectEnvironmentAsync(CancellationToken cancellationToken = default)
+    {
+        string runtimeDirectory = Path.Combine(GetInstallRoot(), "Pix2TextRuntime");
+        string? executable = ResolveExecutablePath();
+        string? venvRoot = executable is not null
+            ? Path.GetDirectoryName(Path.GetDirectoryName(executable))
+            : (Directory.Exists(runtimeDirectory) ? runtimeDirectory : null);
+
+        string? pythonPath = executable is not null
+            ? Path.Combine(Path.GetDirectoryName(executable)!, "python.exe")
+            : Path.Combine(runtimeDirectory, "Scripts", "python.exe");
+        bool isPythonInstalled = File.Exists(pythonPath);
+        if (!isPythonInstalled)
+            pythonPath = null;
+
+        string? pythonVersion = isPythonInstalled ? ReadPythonVersionFromVenv(venvRoot ?? runtimeDirectory) : null;
+        string? installedVersion = ReadInstalledPix2TextVersion(executable, venvRoot);
+        bool isServiceInstalled = executable is not null && File.Exists(executable) && isPythonInstalled;
+        bool areDependenciesReady = isServiceInstalled && HasSitePackageMarker(venvRoot, "fastapi");
+
+        (bool isUvInstalled, bool isLocalUvManaged, string? uvPath) = ResolveUvExecutable();
+
+        bool isServiceRunning = IsReady;
+        if (!isServiceRunning &&
+            TryGetEndpoint(out _, out var serviceUri, out _) &&
+            IsPortInUse(_settings.Pix2TextPort))
+        {
+            isServiceRunning = await IsServiceReadyAsync(serviceUri, cancellationToken).ConfigureAwait(false);
+        }
+
+        return new Pix2TextEnvironmentSnapshot(
+            isServiceRunning,
+            isServiceInstalled,
+            isUvInstalled,
+            isLocalUvManaged,
+            uvPath,
+            isPythonInstalled,
+            pythonPath,
+            pythonVersion,
+            areDependenciesReady,
+            installedVersion,
+            venvRoot ?? runtimeDirectory,
+            $"{_settings.Pix2TextHost}:{_settings.Pix2TextPort}");
+    }
+
+    public async Task<bool> UninstallRuntimeAsync(CancellationToken cancellationToken = default)
+    {
+        CancelOperation();
+        await _startLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            StopManagedProcess();
+            IsReady = false;
+            string runtimeDirectory = Path.Combine(GetInstallRoot(), "Pix2TextRuntime");
+            if (Directory.Exists(runtimeDirectory))
+                Directory.Delete(runtimeDirectory, recursive: true);
+
+            if (!string.IsNullOrWhiteSpace(_settings.Pix2TextExecutablePath))
+            {
+                string fullConfigured = Path.GetFullPath(_settings.Pix2TextExecutablePath);
+                string fullRuntime = Path.GetFullPath(runtimeDirectory);
+                if (fullConfigured.StartsWith(fullRuntime, StringComparison.OrdinalIgnoreCase))
+                {
+                    _settings.Pix2TextExecutablePath = string.Empty;
+                    await _settings.SaveToJson().ConfigureAwait(false);
+                }
+            }
+
+            ErrorMessage = null;
+            LogInfo("已删除 Pix2TextRuntime 运行环境");
+            NotifyStateChanged();
+            return true;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception exception)
+        {
+            ErrorMessage = exception.Message;
+            LogError($"卸载 Pix2TextRuntime 失败：{exception}");
+            NotifyStateChanged();
+            return false;
+        }
+        finally
+        {
+            _startLock.Release();
+        }
+    }
+
+    public async Task<bool> RemoveLocalUvAsync(CancellationToken cancellationToken = default)
+    {
+        await _startLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            string localUvDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Siua", "Tools", "uv");
+            if (Directory.Exists(localUvDirectory))
+                Directory.Delete(localUvDirectory, recursive: true);
+
+            ErrorMessage = null;
+            LogInfo("已删除本地内置 uv 工具");
+            NotifyStateChanged();
+            return true;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception exception)
+        {
+            ErrorMessage = exception.Message;
+            LogError($"删除本地 uv 失败：{exception}");
+            NotifyStateChanged();
+            return false;
+        }
+        finally
+        {
+            _startLock.Release();
+        }
+    }
+
+    public string InstallRootDirectory => GetInstallRoot();
+
+    public async Task<bool> ClearUvCacheAsync(CancellationToken cancellationToken = default)
+    {
+        await _startLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            string cacheDir = Path.Combine(GetInstallRoot(), ".uv-cache");
+            if (Directory.Exists(cacheDir))
+                Directory.Delete(cacheDir, recursive: true);
+
+            ErrorMessage = null;
+            LogInfo("已清理 Pix2Text / uv 下载缓存");
+            NotifyStateChanged();
+            return true;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception exception)
+        {
+            ErrorMessage = exception.Message;
+            LogError($"清理 uv 缓存失败：{exception}");
+            NotifyStateChanged();
+            return false;
+        }
+        finally
+        {
+            _startLock.Release();
+        }
+    }
+
+    public async Task<string> ScanAndRebuildEnvironmentAsync(CancellationToken cancellationToken = default)
+    {
+        await _startLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string runtimeExecutable = Path.Combine(GetInstallRoot(), "Pix2TextRuntime", "Scripts", "p2t.exe");
+            string? resolved = File.Exists(runtimeExecutable) ? runtimeExecutable : ResolveExecutablePath();
+            if (resolved is not null && File.Exists(resolved))
+            {
+                await SaveExecutablePathAsync(resolved).ConfigureAwait(false);
+                ErrorMessage = null;
+                LogInfo($"环境清单已重建：{resolved}");
+                NotifyStateChanged();
+                return $"已定位 Pix2Text 环境：{resolved}";
+            }
+
+            if (!string.IsNullOrWhiteSpace(_settings.Pix2TextExecutablePath))
+            {
+                _settings.Pix2TextExecutablePath = string.Empty;
+                await _settings.SaveToJson().ConfigureAwait(false);
+            }
+
+            ErrorMessage = null;
+            LogInfo("未检测到可用的 Pix2TextRuntime，已清理无效路径记录");
+            NotifyStateChanged();
+            return "未检测到 Pix2TextRuntime，已清理无效清单记录";
+        }
+        finally
+        {
+            _startLock.Release();
+        }
+    }
+
+    private (bool IsInstalled, bool IsLocalManaged, string? Path) ResolveUvExecutable()
+    {
+        string localUv = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Siua", "Tools", "uv", "uv.exe");
+        if (File.Exists(localUv))
+            return (true, true, localUv);
+
+        string? pathEnv = _settings.IgnoreSystemPath ? null : Environment.GetEnvironmentVariable("PATH");
+        if (!string.IsNullOrWhiteSpace(pathEnv))
+        {
+            foreach (string entry in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                try
+                {
+                    string candidate = Path.Combine(entry.Trim('"'), "uv.exe");
+                    if (File.Exists(candidate))
+                        return (true, false, candidate);
+                }
+                catch
+                {
+                    // 忽略非法 PATH 片段。
+                }
+            }
+        }
+
+        return (false, false, null);
+    }
+
+    private static string? ReadPythonVersionFromVenv(string? venvRoot)
+    {
+        if (string.IsNullOrWhiteSpace(venvRoot))
+            return null;
+
+        string cfgPath = Path.Combine(venvRoot, "pyvenv.cfg");
+        if (!File.Exists(cfgPath))
+            return File.Exists(Path.Combine(venvRoot, "Scripts", "python.exe")) ? "3.11" : null;
+
+        try
+        {
+            foreach (string line in File.ReadLines(cfgPath))
+            {
+                if (line.StartsWith("version", StringComparison.OrdinalIgnoreCase) && line.Contains('='))
+                {
+                    string value = line.Split('=', 2)[1].Trim();
+                    if (!string.IsNullOrWhiteSpace(value))
+                        return value;
+                }
+            }
+        }
+        catch
+        {
+            // 忽略读取错误，回退默认值。
+        }
+
+        return File.Exists(Path.Combine(venvRoot, "Scripts", "python.exe")) ? "3.11" : null;
+    }
+
+    private static string? ReadInstalledPix2TextVersion(string? executable, string? venvRoot = null)
+    {
+        venvRoot ??= executable is not null ? Path.GetDirectoryName(Path.GetDirectoryName(executable)) : null;
+        if (string.IsNullOrWhiteSpace(venvRoot))
+            return null;
+
+        string sitePackages = Path.Combine(venvRoot, "Lib", "site-packages");
+        if (Directory.Exists(sitePackages))
+        {
+            try
+            {
+                string? distInfo = Directory.EnumerateDirectories(sitePackages, "pix2text-*.dist-info")
+                    .FirstOrDefault();
+                if (distInfo is not null)
+                {
+                    string metadataPath = Path.Combine(distInfo, "METADATA");
+                    if (File.Exists(metadataPath))
+                    {
+                        foreach (string line in File.ReadLines(metadataPath))
+                        {
+                            if (line.StartsWith("Version:", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string ver = line["Version:".Length..].Trim();
+                                if (!string.IsNullOrWhiteSpace(ver))
+                                    return ver;
+                            }
+                        }
+                    }
+
+                    string folderName = Path.GetFileName(distInfo);
+                    const string prefix = "pix2text-";
+                    const string suffix = ".dist-info";
+                    if (folderName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                        folderName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return folderName[prefix.Length..^suffix.Length];
+                    }
+                }
+            }
+            catch
+            {
+                // 忽略扫描错误。
+            }
+        }
+
+        return executable is not null && File.Exists(executable) ? "已安装" : null;
+    }
+
+    private static bool HasSitePackageMarker(string? venvRoot, string packagePrefix)
+    {
+        if (string.IsNullOrWhiteSpace(venvRoot))
+            return false;
+
+        string sitePackages = Path.Combine(venvRoot, "Lib", "site-packages");
+        if (!Directory.Exists(sitePackages))
+            return false;
+
+        try
+        {
+            return Directory.Exists(Path.Combine(sitePackages, packagePrefix)) ||
+                   Directory.EnumerateDirectories(sitePackages, $"{packagePrefix}-*.dist-info").Any();
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void ReportProgress(string stage, double? percent, bool isIndeterminate) =>
+        ProgressChanged?.Invoke(new Pix2TextProgress(stage, percent, isIndeterminate));
+
+    private void NotifyStateChanged() =>
+        StateChanged?.Invoke();
 
     private async Task<bool> IsServiceReadyAsync(Uri serviceUri, CancellationToken cancellationToken)
     {

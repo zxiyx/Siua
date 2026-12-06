@@ -1,0 +1,1096 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+        xmlns:ctrl="using:Siua.Controls">
+  <Styles.Resources>
+    <ResourceDictionary>
+      <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, sans-serif</FontFamily>
+      <FontFamily x:Key="MonoFont">Consolas, Cascadia Mono, Courier New, monospace</FontFamily>
+
+      <ResourceDictionary.ThemeDictionaries>
+        <!-- Travelto UI Light Theme -->
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="TuiBg" Color="#F8F8F9"/>
+          <SolidColorBrush x:Key="TuiSunken" Color="#F4F4F4"/>
+          <SolidColorBrush x:Key="TuiSurface" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="TuiRaised" Color="#FAFAFA"/>
+          <SolidColorBrush x:Key="TuiControl" Color="#E2E2E2"/>
+
+          <SolidColorBrush x:Key="TuiText" Color="#1C1C1C"/>
+          <SolidColorBrush x:Key="TuiMuted" Color="#555555"/>
+          <SolidColorBrush x:Key="TuiSubtle" Color="#707070"/>
+          <SolidColorBrush x:Key="TuiInverse" Color="#FFFFFF"/>
+
+          <SolidColorBrush x:Key="TuiLine" Color="#14000000"/>
+          <SolidColorBrush x:Key="TuiBorder" Color="#D6D6D6"/>
+          <SolidColorBrush x:Key="TuiBorderStrong" Color="#B5B5B5"/>
+
+          <SolidColorBrush x:Key="TuiFill" Color="#0D000000"/>
+          <SolidColorBrush x:Key="TuiHover" Color="#14000000"/>
+          <SolidColorBrush x:Key="TuiPressed" Color="#24000000"/>
+
+          <SolidColorBrush x:Key="TuiAccent" Color="#1C1C1C"/>
+          <SolidColorBrush x:Key="TuiAccentHover" Color="#333333"/>
+          <SolidColorBrush x:Key="TuiAccentPressed" Color="#4A4A4A"/>
+          <SolidColorBrush x:Key="TuiOnAccent" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="SiuaLogoBrush" Color="#000000"/>
+          <SolidColorBrush x:Key="TuiAccentSoft" Color="#141C1C1C"/>
+          <SolidColorBrush x:Key="TuiConsoleBg" Color="#171826"/>
+          <SolidColorBrush x:Key="TuiConsoleBorder" Color="#26283B"/>
+          <SolidColorBrush x:Key="TuiPrimaryDisabledBg" Color="#E4E4E4"/>
+          <SolidColorBrush x:Key="TuiPrimaryDisabledFg" Color="#888888"/>
+
+          <SolidColorBrush x:Key="TuiSuccess" Color="#176D43"/>
+          <SolidColorBrush x:Key="TuiSuccessBg" Color="#21176D43"/>
+          <SolidColorBrush x:Key="TuiSuccessDot" Color="#22A35A"/>
+
+          <SolidColorBrush x:Key="TuiWarning" Color="#895700"/>
+          <SolidColorBrush x:Key="TuiWarningBg" Color="#21895700"/>
+
+          <SolidColorBrush x:Key="TuiDanger" Color="#B52C2C"/>
+          <SolidColorBrush x:Key="TuiDangerBg" Color="#21B52C2C"/>
+          <SolidColorBrush x:Key="TuiDangerHover" Color="#991B1B"/>
+
+          <SolidColorBrush x:Key="TuiInfo" Color="#1A6FD1"/>
+          <SolidColorBrush x:Key="TuiInfoBg" Color="#211A6FD1"/>
+
+          <SolidColorBrush x:Key="TuiBrowser" Color="#7C3AED"/>
+          <SolidColorBrush x:Key="TuiBrowserBg" Color="#217C3AED"/>
+
+          <!-- FluentTheme Native Control Overrides (Light) -->
+          <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="#1C1C1C"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#1C1C1C"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#333333"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed" Color="#4A4A4A"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#1C1C1C"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="#333333"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#B5B5B5"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="#555555"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUnchecked" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPointerOver" Color="#F4F4F4"/>
+          <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#FFFFFF"/>
+
+          <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#1C1C1C"/>
+          <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#333333"/>
+          <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#4A4A4A"/>
+          <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#1C1C1C"/>
+          <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="#E2E2E2"/>
+          <SolidColorBrush x:Key="ToggleSwitchFillOffPointerOver" Color="#D6D6D6"/>
+          <SolidColorBrush x:Key="ToggleSwitchFillOffPressed" Color="#C8C8C8"/>
+          <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#B5B5B5"/>
+          <SolidColorBrush x:Key="ToggleSwitchStrokeOffPointerOver" Color="#8A8A8A"/>
+          <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#1C1C1C"/>
+          <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPointerOver" Color="#1C1C1C"/>
+          <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FFFFFF"/>
+        </ResourceDictionary>
+
+        <!-- Travelto UI Dark Theme -->
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="TuiBg" Color="#181818"/>
+          <SolidColorBrush x:Key="TuiSunken" Color="#141414"/>
+          <SolidColorBrush x:Key="TuiSurface" Color="#1F1F1F"/>
+          <SolidColorBrush x:Key="TuiRaised" Color="#262626"/>
+          <SolidColorBrush x:Key="TuiControl" Color="#2C2C2C"/>
+
+          <SolidColorBrush x:Key="TuiText" Color="#EDEDED"/>
+          <SolidColorBrush x:Key="TuiMuted" Color="#BDBDBD"/>
+          <SolidColorBrush x:Key="TuiSubtle" Color="#8A8A8A"/>
+          <SolidColorBrush x:Key="TuiInverse" Color="#181818"/>
+
+          <SolidColorBrush x:Key="TuiLine" Color="#14FFFFFF"/>
+          <SolidColorBrush x:Key="TuiBorder" Color="#3A3A3A"/>
+          <SolidColorBrush x:Key="TuiBorderStrong" Color="#4F4F4F"/>
+
+          <SolidColorBrush x:Key="TuiFill" Color="#0FFFFFFF"/>
+          <SolidColorBrush x:Key="TuiHover" Color="#1FFFFFFF"/>
+          <SolidColorBrush x:Key="TuiPressed" Color="#33FFFFFF"/>
+
+          <SolidColorBrush x:Key="TuiAccent" Color="#EDEDED"/>
+          <SolidColorBrush x:Key="TuiAccentHover" Color="#D8D8D8"/>
+          <SolidColorBrush x:Key="TuiAccentPressed" Color="#C2C2C2"/>
+          <SolidColorBrush x:Key="TuiOnAccent" Color="#181818"/>
+          <SolidColorBrush x:Key="SiuaLogoBrush" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="TuiAccentSoft" Color="#1FEDEDED"/>
+          <SolidColorBrush x:Key="TuiConsoleBg" Color="#111218"/>
+          <SolidColorBrush x:Key="TuiConsoleBorder" Color="#1FFFFFFF"/>
+          <SolidColorBrush x:Key="TuiPrimaryDisabledBg" Color="#2B2B2B"/>
+          <SolidColorBrush x:Key="TuiPrimaryDisabledFg" Color="#707070"/>
+
+          <SolidColorBrush x:Key="TuiSuccess" Color="#4CC38A"/>
+          <SolidColorBrush x:Key="TuiSuccessBg" Color="#214CC38A"/>
+          <SolidColorBrush x:Key="TuiSuccessDot" Color="#4CC38A"/>
+
+          <SolidColorBrush x:Key="TuiWarning" Color="#E0B06A"/>
+          <SolidColorBrush x:Key="TuiWarningBg" Color="#21E0B06A"/>
+
+          <SolidColorBrush x:Key="TuiDanger" Color="#EF6B6B"/>
+          <SolidColorBrush x:Key="TuiDangerBg" Color="#21EF6B6B"/>
+          <SolidColorBrush x:Key="TuiDangerHover" Color="#DC2626"/>
+
+          <SolidColorBrush x:Key="TuiInfo" Color="#84AFFF"/>
+          <SolidColorBrush x:Key="TuiInfoBg" Color="#2184AFFF"/>
+
+          <SolidColorBrush x:Key="TuiBrowser" Color="#A78BFA"/>
+          <SolidColorBrush x:Key="TuiBrowserBg" Color="#21A78BFA"/>
+
+          <!-- FluentTheme Native Control Overrides (Dark) -->
+          <SolidColorBrush x:Key="SystemControlHighlightAccentBrush" Color="#EDEDED"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#EDEDED"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#D8D8D8"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPressed" Color="#C2C2C2"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeChecked" Color="#EDEDED"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" Color="#D8D8D8"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUnchecked" Color="#4F4F4F"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundStrokeUncheckedPointerOver" Color="#8A8A8A"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUnchecked" Color="#1F1F1F"/>
+          <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillUncheckedPointerOver" Color="#262626"/>
+          <SolidColorBrush x:Key="CheckBoxCheckGlyphForegroundChecked" Color="#181818"/>
+
+          <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#EDEDED"/>
+          <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#D8D8D8"/>
+          <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#C2C2C2"/>
+          <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#EDEDED"/>
+          <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="#2C2C2C"/>
+          <SolidColorBrush x:Key="ToggleSwitchFillOffPointerOver" Color="#353535"/>
+          <SolidColorBrush x:Key="ToggleSwitchFillOffPressed" Color="#404040"/>
+          <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#4F4F4F"/>
+          <SolidColorBrush x:Key="ToggleSwitchStrokeOffPointerOver" Color="#707070"/>
+          <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#EDEDED"/>
+          <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPointerOver" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#181818"/>
+          <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#181818"/>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Styles.Resources>
+
+  <!-- Base Typography -->
+  <Style Selector="Window">
+    <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+    <Setter Property="FontSize" Value="13"/>
+  </Style>
+  <Style Selector="UserControl">
+    <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+    <Setter Property="FontSize" Value="13"/>
+  </Style>
+  <Style Selector="TextBlock.page-title">
+    <Setter Property="FontSize" Value="24"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+  </Style>
+  <Style Selector="TextBlock.page-subtitle">
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiSubtle}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style Selector="TextBlock.section-title">
+    <Setter Property="FontSize" Value="15"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+  </Style>
+  <Style Selector="TextBlock.field-label">
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+  </Style>
+  <Style Selector="TextBlock.muted">
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiSubtle}"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style Selector="TextBlock.mono">
+    <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+    <Setter Property="FontSize" Value="12"/>
+  </Style>
+
+  <!-- Soft Travelto Surfaces & 8% Translucent Dividers -->
+  <Style Selector="Border.tui-panel">
+    <Setter Property="Background" Value="{DynamicResource TuiSurface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="16"/>
+    <Setter Property="Padding" Value="20"/>
+  </Style>
+  <Style Selector="Border.tui-card">
+    <Setter Property="Background" Value="{DynamicResource TuiRaised}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="14,12"/>
+  </Style>
+  <Style Selector="Border.tui-divider">
+    <Setter Property="Height" Value="1"/>
+    <Setter Property="Background" Value="{DynamicResource TuiLine}"/>
+  </Style>
+
+  <!-- Borderless Translucent Badges (4px radius) -->
+  <Style Selector="Border.tui-badge">
+    <Setter Property="Background" Value="{DynamicResource TuiFill}"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Padding" Value="8,3"/>
+  </Style>
+  <Style Selector="Border.tui-badge.success">
+    <Setter Property="Background" Value="{DynamicResource TuiSuccessBg}"/>
+  </Style>
+  <Style Selector="Border.tui-badge.warning">
+    <Setter Property="Background" Value="{DynamicResource TuiWarningBg}"/>
+  </Style>
+  <Style Selector="Border.tui-badge.danger">
+    <Setter Property="Background" Value="{DynamicResource TuiDangerBg}"/>
+  </Style>
+  <Style Selector="Border.tui-badge.info">
+    <Setter Property="Background" Value="{DynamicResource TuiInfoBg}"/>
+  </Style>
+  <Style Selector="Border.tui-badge.browser">
+    <Setter Property="Background" Value="{DynamicResource TuiBrowserBg}"/>
+  </Style>
+
+  <Style Selector="TextBlock.badge-text">
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiMuted}"/>
+  </Style>
+  <Style Selector="TextBlock.badge-text.success">
+    <Setter Property="Foreground" Value="{DynamicResource TuiSuccess}"/>
+  </Style>
+  <Style Selector="TextBlock.badge-text.warning">
+    <Setter Property="Foreground" Value="{DynamicResource TuiWarning}"/>
+  </Style>
+  <Style Selector="TextBlock.badge-text.danger">
+    <Setter Property="Foreground" Value="{DynamicResource TuiDanger}"/>
+  </Style>
+  <Style Selector="TextBlock.badge-text.info">
+    <Setter Property="Foreground" Value="{DynamicResource TuiInfo}"/>
+  </Style>
+  <Style Selector="TextBlock.badge-text.browser">
+    <Setter Property="Foreground" Value="{DynamicResource TuiBrowser}"/>
+  </Style>
+
+  <!-- Theme-Aware Inline Status Banners -->
+  <Style Selector="Border.tui-banner">
+    <Setter Property="Background" Value="{DynamicResource TuiSurface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="12"/>
+    <Setter Property="Padding" Value="14,10"/>
+  </Style>
+  <Style Selector="Border.tui-banner.success">
+    <Setter Property="Background" Value="{DynamicResource TuiSuccessBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiSuccessBg}"/>
+  </Style>
+  <Style Selector="Border.tui-banner.warning">
+    <Setter Property="Background" Value="{DynamicResource TuiWarningBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiWarningBg}"/>
+  </Style>
+  <Style Selector="Border.tui-banner.error">
+    <Setter Property="Background" Value="{DynamicResource TuiDangerBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiDangerBg}"/>
+  </Style>
+
+  <Style Selector="TextBlock.banner-fg">
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+  </Style>
+  <Style Selector="TextBlock.banner-fg.success">
+    <Setter Property="Foreground" Value="{DynamicResource TuiSuccess}"/>
+  </Style>
+  <Style Selector="TextBlock.banner-fg.warning">
+    <Setter Property="Foreground" Value="{DynamicResource TuiWarning}"/>
+  </Style>
+  <Style Selector="TextBlock.banner-fg.error">
+    <Setter Property="Foreground" Value="{DynamicResource TuiDanger}"/>
+  </Style>
+  <Style Selector="icons|MaterialIcon.banner-fg">
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+  </Style>
+  <Style Selector="icons|MaterialIcon.banner-fg.success">
+    <Setter Property="Foreground" Value="{DynamicResource TuiSuccess}"/>
+  </Style>
+  <Style Selector="icons|MaterialIcon.banner-fg.warning">
+    <Setter Property="Foreground" Value="{DynamicResource TuiWarning}"/>
+  </Style>
+  <Style Selector="icons|MaterialIcon.banner-fg.error">
+    <Setter Property="Foreground" Value="{DynamicResource TuiDanger}"/>
+  </Style>
+
+  <!-- Window Caption Buttons -->
+  <Style Selector="Button.caption-btn">
+    <Setter Property="Width" Value="42"/>
+    <Setter Property="Height" Value="36"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="CornerRadius" Value="0"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiMuted}"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}">
+          <ContentPresenter Background="Transparent"
+                            TextElement.Foreground="{TemplateBinding Foreground}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.caption-btn:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TuiHover}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+  </Style>
+  <Style Selector="Button.caption-btn:pressed">
+    <Setter Property="Background" Value="{DynamicResource TuiPressed}"/>
+  </Style>
+  <Style Selector="Button.caption-btn.close:pointerover">
+    <Setter Property="Background" Value="#E81123"/>
+    <Setter Property="Foreground" Value="#FFFFFF"/>
+  </Style>
+  <Style Selector="Button.caption-btn.close:pressed">
+    <Setter Property="Background" Value="#C50F1F"/>
+    <Setter Property="Foreground" Value="#FFFFFF"/>
+  </Style>
+
+  <!-- Sidebar Nav Links (8px radius, soft fill highlight) -->
+  <Style Selector="Button.tui-nav">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiMuted}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="10,7"/>
+    <Setter Property="MinHeight" Value="34"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="FontWeight" Value="Normal"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter Background="Transparent"
+                            TextElement.Foreground="{TemplateBinding Foreground}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.tui-nav:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TuiFill}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+  </Style>
+  <Style Selector="Button.tui-nav.active">
+    <Setter Property="Background" Value="{DynamicResource TuiFill}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="Button.tui-nav.active:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TuiHover}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+  </Style>
+
+  <!-- Capsule Pill Buttons (999px radius) -->
+  <Style Selector="Button.tui-btn">
+    <Setter Property="Background" Value="{DynamicResource TuiFill}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="Padding" Value="15,6"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter Background="Transparent"
+                            TextElement.Foreground="{TemplateBinding Foreground}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.tui-btn:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TuiHover}"/>
+  </Style>
+  <Style Selector="Button.tui-btn:pressed">
+    <Setter Property="Background" Value="{DynamicResource TuiPressed}"/>
+  </Style>
+  <Style Selector="Button.tui-btn:disabled">
+    <Setter Property="Opacity" Value="0.48"/>
+  </Style>
+
+  <Style Selector="Button.tui-btn.compact">
+    <Setter Property="MinHeight" Value="32"/>
+    <Setter Property="Padding" Value="12,4"/>
+    <Setter Property="FontSize" Value="12.5"/>
+  </Style>
+  <Style Selector="Button.tui-btn.square">
+    <Setter Property="Width" Value="32"/>
+    <Setter Property="Height" Value="32"/>
+    <Setter Property="MinHeight" Value="32"/>
+    <Setter Property="Padding" Value="0"/>
+  </Style>
+
+  <Style Selector="Button.tui-btn.primary">
+    <Setter Property="Background" Value="{DynamicResource TuiAccent}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiOnAccent}"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="Button.tui-btn.primary:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TuiAccentHover}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiOnAccent}"/>
+  </Style>
+  <Style Selector="Button.tui-btn.primary:pressed">
+    <Setter Property="Background" Value="{DynamicResource TuiAccentPressed}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiOnAccent}"/>
+  </Style>
+  <Style Selector="Button.tui-btn.primary:disabled">
+    <Setter Property="Opacity" Value="1"/>
+    <Setter Property="Background" Value="{DynamicResource TuiPrimaryDisabledBg}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiPrimaryDisabledFg}"/>
+  </Style>
+
+  <Style Selector="Button.tui-btn.primary.stop-mode">
+    <Setter Property="Background" Value="{DynamicResource TuiDangerHover}"/>
+    <Setter Property="Foreground" Value="#FFFFFF"/>
+  </Style>
+  <Style Selector="Button.tui-btn.primary.stop-mode:pointerover">
+    <Setter Property="Background" Value="#B91C1C"/>
+    <Setter Property="Foreground" Value="#FFFFFF"/>
+  </Style>
+
+  <Style Selector="Button.tui-btn.outline">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiBorder}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+  </Style>
+  <Style Selector="Button.tui-btn.outline:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TuiHover}"/>
+  </Style>
+
+  <Style Selector="Button.tui-btn.ghost">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiMuted}"/>
+  </Style>
+  <Style Selector="Button.tui-btn.ghost:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TuiHover}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+  </Style>
+
+  <Style Selector="Button.tui-btn.danger">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiDanger}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiDanger}"/>
+  </Style>
+  <Style Selector="Button.tui-btn.danger:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TuiDangerBg}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiDanger}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiDanger}"/>
+  </Style>
+
+  <!-- Pill Segmented Controls -->
+  <Style Selector="Border.tui-segments">
+    <Setter Property="Background" Value="{DynamicResource TuiSunken}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="Padding" Value="3"/>
+  </Style>
+  <Style Selector="Button.tui-seg">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiMuted}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="Padding" Value="13,4"/>
+    <Setter Property="MinHeight" Value="26"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border x:Name="PillBorder"
+                Background="{TemplateBinding Background}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter Background="Transparent"
+                            TextElement.Foreground="{TemplateBinding Foreground}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.tui-seg:pointerover">
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+  </Style>
+  <Style Selector="Button.tui-seg.active">
+    <Setter Property="Background" Value="{DynamicResource TuiSurface}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="Button.tui-seg.active /template/ Border#PillBorder">
+    <Setter Property="BoxShadow" Value="0 1 3 0 #21000000"/>
+  </Style>
+  <Style Selector="Button.tui-seg.active:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TuiSurface}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+  </Style>
+
+  <!-- Segmented Pill ListBox (for 2-way bound Platform selector) -->
+  <Style Selector="ListBox.tui-segments">
+    <Setter Property="Background" Value="{DynamicResource TuiSunken}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="Padding" Value="3"/>
+    <Setter Property="SelectionMode" Value="AlwaysSelected"/>
+    <Setter Property="ItemsPanel">
+      <ItemsPanelTemplate>
+        <StackPanel Orientation="Horizontal" Spacing="2"/>
+      </ItemsPanelTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ListBox.tui-segments ListBoxItem">
+    <Setter Property="Padding" Value="12,4"/>
+    <Setter Property="MinHeight" Value="26"/>
+    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiMuted}"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border x:Name="PillBorder"
+                Background="{TemplateBinding Background}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter Background="Transparent"
+                            TextElement.Foreground="{TemplateBinding Foreground}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ListBox.tui-segments ListBoxItem:pointerover">
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+  </Style>
+  <Style Selector="ListBox.tui-segments ListBoxItem:selected">
+    <Setter Property="Background" Value="{DynamicResource TuiSurface}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="ListBox.tui-segments ListBoxItem:selected /template/ Border#PillBorder">
+    <Setter Property="BoxShadow" Value="0 1 3 0 #21000000"/>
+  </Style>
+
+  <!-- Pill Chip Selector (AI Providers) -->
+  <Style Selector="ListBox.tui-chips">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="SelectionMode" Value="AlwaysSelected"/>
+    <Setter Property="ItemsPanel">
+      <ItemsPanelTemplate>
+        <WrapPanel Orientation="Horizontal"/>
+      </ItemsPanelTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ListBox.tui-chips ListBoxItem">
+    <Setter Property="Padding" Value="14,7"/>
+    <Setter Property="Margin" Value="0,0,8,8"/>
+    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="Background" Value="{DynamicResource TuiFill}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiMuted}"/>
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FontWeight" Value="Medium"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter Background="Transparent"
+                            TextElement.Foreground="{TemplateBinding Foreground}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ListBox.tui-chips ListBoxItem:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TuiHover}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+  </Style>
+  <Style Selector="ListBox.tui-chips ListBoxItem:selected">
+    <Setter Property="Background" Value="{DynamicResource TuiAccent}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiOnAccent}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style Selector="ListBox.tui-chips ListBoxItem:selected:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TuiAccentHover}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiOnAccent}"/>
+  </Style>
+
+  <!-- Soft Borderless ListBox (Courses / Accounts) -->
+  <Style Selector="ListBox.tui-list">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Padding" Value="0"/>
+  </Style>
+  <Style Selector="ListBox.tui-list ListBoxItem">
+    <Setter Property="Padding" Value="12,10"/>
+    <Setter Property="Margin" Value="0,2"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter Background="Transparent"
+                            TextElement.Foreground="{TemplateBinding Foreground}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ListBox.tui-list ListBoxItem:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TuiFill}"/>
+  </Style>
+  <Style Selector="ListBox.tui-list ListBoxItem:selected">
+    <Setter Property="Background" Value="{DynamicResource TuiHover}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+
+  <!-- Clickable Inner Shortcut Cards -->
+  <Style Selector="Button.tui-link-card">
+    <Setter Property="Background" Value="{DynamicResource TuiRaised}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Padding" Value="14,12"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter Background="Transparent"
+                            TextElement.Foreground="{TemplateBinding Foreground}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Center"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.tui-link-card:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TuiFill}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiBorder}"/>
+  </Style>
+
+  <!-- Accent Color Swatch Dots -->
+  <Style Selector="Button.tui-swatch">
+    <Setter Property="Width" Value="24"/>
+    <Setter Property="Height" Value="24"/>
+    <Setter Property="Padding" Value="2"/>
+    <Setter Property="BorderThickness" Value="1.5"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="999"
+                Padding="{TemplateBinding Padding}"
+                Background="Transparent">
+          <Border CornerRadius="999"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{DynamicResource TuiLine}"
+                  BorderThickness="1"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.tui-swatch.active">
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiMuted}"/>
+  </Style>
+
+  <!-- Inputs (8px radius) -->
+  <Style Selector="TextBox">
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="Padding" Value="12,8"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Background" Value="{DynamicResource TuiSurface}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiBorder}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
+  <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiBorderStrong}"/>
+  </Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiText}"/>
+    <Setter Property="BorderThickness" Value="1.5"/>
+  </Style>
+
+  <Style Selector="ComboBox">
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="Padding" Value="12,6"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Background" Value="{DynamicResource TuiSurface}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiBorder}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
+  <Style Selector="ComboBox:pointerover /template/ Border#Background">
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiBorderStrong}"/>
+  </Style>
+
+  <Style Selector="NumericUpDown">
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Background" Value="{DynamicResource TuiSurface}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiBorder}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+  </Style>
+
+  <Style Selector="ToggleSwitch">
+    <Setter Property="OnContent" Value=""/>
+    <Setter Property="OffContent" Value=""/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Cursor" Value="Hand"/>
+  </Style>
+
+  <Style Selector="CheckBox">
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Background="{TemplateBinding Background}">
+          <Border x:Name="CheckBoxBorder"
+                  Width="16"
+                  Height="16"
+                  CornerRadius="4"
+                  Background="{DynamicResource CheckBoxCheckBackgroundFillUnchecked}"
+                  BorderBrush="{DynamicResource CheckBoxCheckBackgroundStrokeUnchecked}"
+                  BorderThickness="1.2"
+                  VerticalAlignment="Center">
+            <Path x:Name="CheckGlyph"
+                  Width="11"
+                  Height="9"
+                  Data="M 1.5 4.8 L 4.2 7.5 L 9.5 1.8"
+                  Stroke="{DynamicResource CheckBoxCheckGlyphForegroundChecked}"
+                  StrokeThickness="1.8"
+                  StrokeLineCap="Round"
+                  StrokeJoin="Round"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center"
+                  IsVisible="False"
+                  Stretch="Uniform"/>
+          </Border>
+          <ContentPresenter Grid.Column="1"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="CheckBox:pointerover /template/ Border#CheckBoxBorder">
+    <Setter Property="Background" Value="{DynamicResource CheckBoxCheckBackgroundFillUncheckedPointerOver}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource CheckBoxCheckBackgroundStrokeUncheckedPointerOver}"/>
+  </Style>
+  <Style Selector="CheckBox:checked /template/ Border#CheckBoxBorder">
+    <Setter Property="Background" Value="{DynamicResource CheckBoxCheckBackgroundFillChecked}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource CheckBoxCheckBackgroundStrokeChecked}"/>
+  </Style>
+  <Style Selector="CheckBox:checked:pointerover /template/ Border#CheckBoxBorder">
+    <Setter Property="Background" Value="{DynamicResource CheckBoxCheckBackgroundFillCheckedPointerOver}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource CheckBoxCheckBackgroundStrokeCheckedPointerOver}"/>
+  </Style>
+  <Style Selector="CheckBox:checked /template/ Path#CheckGlyph">
+    <Setter Property="IsVisible" Value="True"/>
+  </Style>
+  <Style Selector="CheckBox:disabled">
+    <Setter Property="Opacity" Value="0.48"/>
+  </Style>
+
+  <!-- Custom Travelto Switch -->
+  <Style Selector="ctrl|TuiSwitch">
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Width" Value="36"/>
+    <Setter Property="Height" Value="20"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border x:Name="Track"
+                Width="36"
+                Height="20"
+                CornerRadius="999"
+                Background="{DynamicResource ToggleSwitchFillOff}"
+                BorderBrush="{DynamicResource ToggleSwitchStrokeOff}"
+                BorderThickness="1">
+          <Border x:Name="Thumb"
+                  Width="14"
+                  Height="14"
+                  CornerRadius="999"
+                  HorizontalAlignment="Left"
+                  VerticalAlignment="Center"
+                  Margin="2,0,0,0"
+                  Background="{DynamicResource ToggleSwitchKnobFillOff}"
+                  RenderTransform="translateX(0px)">
+            <Border.Transitions>
+              <Transitions>
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15"/>
+              </Transitions>
+            </Border.Transitions>
+          </Border>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ctrl|TuiSwitch:pointerover /template/ Border#Track">
+    <Setter Property="Background" Value="{DynamicResource ToggleSwitchFillOffPointerOver}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ToggleSwitchStrokeOffPointerOver}"/>
+  </Style>
+  <Style Selector="ctrl|TuiSwitch:checked /template/ Border#Track">
+    <Setter Property="Background" Value="{DynamicResource ToggleSwitchFillOn}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ToggleSwitchStrokeOn}"/>
+  </Style>
+  <Style Selector="ctrl|TuiSwitch:checked:pointerover /template/ Border#Track">
+    <Setter Property="Background" Value="{DynamicResource ToggleSwitchFillOnPointerOver}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ToggleSwitchFillOnPointerOver}"/>
+  </Style>
+  <Style Selector="ctrl|TuiSwitch:checked /template/ Border#Thumb">
+    <Setter Property="Background" Value="{DynamicResource ToggleSwitchKnobFillOn}"/>
+    <Setter Property="RenderTransform" Value="translateX(16px)"/>
+  </Style>
+  <Style Selector="ctrl|TuiSwitch:disabled">
+    <Setter Property="Opacity" Value="0.48"/>
+  </Style>
+
+  <!-- Custom Travelto Inline Status Banner -->
+  <Style Selector="ctrl|TuiBanner">
+    <Setter Property="Background" Value="{DynamicResource TuiSurface}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                BorderBrush="{DynamicResource TuiLine}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Padding="14,10">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <icons:MaterialIcon Kind="{TemplateBinding IconKind}"
+                                Width="16" Height="16"
+                                Foreground="{TemplateBinding Foreground}"
+                                VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1"
+                       Text="{TemplateBinding Message}"
+                       Foreground="{TemplateBinding Foreground}"
+                       FontSize="12.5"
+                       TextWrapping="Wrap"
+                       VerticalAlignment="Center"/>
+            <Button Grid.Column="2"
+                    Classes="tui-btn ghost square"
+                    Command="{TemplateBinding DismissCommand}"
+                    ToolTip.Tip="关闭提示">
+              <icons:MaterialIcon Kind="Close"
+                                  Width="14" Height="14"
+                                  Foreground="{TemplateBinding Foreground}"/>
+            </Button>
+          </Grid>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ctrl|TuiBanner:success">
+    <Setter Property="Background" Value="{DynamicResource TuiSuccessBg}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiSuccess}"/>
+  </Style>
+  <Style Selector="ctrl|TuiBanner:warning">
+    <Setter Property="Background" Value="{DynamicResource TuiWarningBg}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiWarning}"/>
+  </Style>
+  <Style Selector="ctrl|TuiBanner:error">
+    <Setter Property="Background" Value="{DynamicResource TuiDangerBg}"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiDanger}"/>
+  </Style>
+
+  <!-- Custom Setting Row -->
+  <Style Selector="ctrl|TuiSettingRow">
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Right"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
+          <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+            <TextBlock Text="{TemplateBinding Title}"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource TuiText}"/>
+            <TextBlock Text="{TemplateBinding Description}"
+                       IsVisible="{TemplateBinding HasDescription}"
+                       Classes="muted"/>
+          </StackPanel>
+          <ContentPresenter Grid.Column="1"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <!-- Custom Page Header -->
+  <Style Selector="ctrl|TuiPageHeader">
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+          <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock Text="{TemplateBinding Title}"
+                         Classes="page-title"
+                         VerticalAlignment="Center"/>
+              <Border Classes="tui-badge"
+                      IsVisible="{TemplateBinding HasBadge}"
+                      VerticalAlignment="Center">
+                <TextBlock Text="{TemplateBinding BadgeText}"
+                           Classes="badge-text"/>
+              </Border>
+            </StackPanel>
+            <TextBlock Text="{TemplateBinding Subtitle}"
+                       IsVisible="{TemplateBinding HasSubtitle}"
+                       Classes="page-subtitle"/>
+          </StackPanel>
+          <ContentPresenter Grid.Column="1"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            VerticalAlignment="Center"/>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
+  <Style Selector="ProgressBar.slim">
+    <Setter Property="Height" Value="2"/>
+    <Setter Property="MinHeight" Value="2"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiAccent}"/>
+    <Setter Property="Background" Value="{DynamicResource TuiLine}"/>
+    <Setter Property="CornerRadius" Value="1"/>
+  </Style>
+
+  <Style Selector="ProgressBar.tui-progress">
+    <Setter Property="Height" Value="6"/>
+    <Setter Property="MinHeight" Value="6"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiAccent}"/>
+    <Setter Property="Background" Value="{DynamicResource TuiLine}"/>
+    <Setter Property="CornerRadius" Value="3"/>
+  </Style>
+
+  <!-- Travelto UI modal dialog card -->
+  <Style Selector="Border.tui-dialog">
+    <Setter Property="Background" Value="{DynamicResource TuiSurface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiLine}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="16"/>
+    <Setter Property="Padding" Value="24"/>
+    <Setter Property="Width" Value="420"/>
+    <Setter Property="BoxShadow" Value="0 12 32 0 #38000000"/>
+  </Style>
+  <!-- Full-bleed flat clickable row inside tui-panel -->
+  <Style Selector="Button.tui-row-link">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="CornerRadius" Value="0"/>
+    <Setter Property="Padding" Value="20,14"/>
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter Background="Transparent"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.tui-row-link:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TuiFill}"/>
+  </Style>
+  <Style Selector="Button.tui-row-link:pressed">
+    <Setter Property="Background" Value="{DynamicResource TuiHover}"/>
+  </Style>
+
+  <Style Selector="TextBox:disabled">
+    <Setter Property="Opacity" Value="0.65"/>
+  </Style>
+  <Style Selector="TextBox:disabled /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="{DynamicResource TuiRaised}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiLine}"/>
+  </Style>
+</Styles>

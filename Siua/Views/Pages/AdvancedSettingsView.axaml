@@ -1,0 +1,261 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Siua.ViewModels"
+             xmlns:ctrl="using:Siua.Controls"
+             xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Siua.Views.Pages.AdvancedSettingsView"
+             x:DataType="vm:AdvancedSettingsViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="32,4,32,28" Spacing="16">
+      <!-- Page Header -->
+      <ctrl:TuiPageHeader Title="高级设置"
+                          Subtitle="设置数据目录、代理、下载源与故障排查">
+        <Border Classes="tui-card" Padding="14,7">
+          <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <TextBlock Text="中国大陆一键加速" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <ctrl:TuiSwitch IsChecked="{Binding Settings.UseChinaMirrorAcceleration}"/>
+          </StackPanel>
+        </Border>
+      </ctrl:TuiPageHeader>
+
+      <!-- Feedback Banner & Busy Indicator -->
+      <ctrl:TuiBanner IsVisible="{Binding IsStatusBannerOpen}"
+                      Message="{Binding StatusBannerMessage}"
+                      Severity="{Binding StatusBannerSeverity}"
+                      DismissCommand="{Binding DismissBannerCommand}"/>
+      <ProgressBar Classes="tui-progress"
+                   IsIndeterminate="True"
+                   IsVisible="{Binding IsBusy}"/>
+
+      <!-- Panel 1: Data Directory -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <TextBlock Text="数据目录" Classes="section-title" Margin="20,16,20,12"/>
+          <Border Classes="tui-divider"/>
+          <StackPanel Margin="20,14" Spacing="8">
+            <TextBlock Text="当前数据目录" Classes="field-label"/>
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <TextBox Text="{Binding DataDirectory}" IsReadOnly="True" Classes="mono"/>
+              <Button Grid.Column="1"
+                      Classes="tui-btn outline compact"
+                      Content="打开"
+                      Command="{Binding OpenDataDirectoryCommand}"/>
+              <Button Grid.Column="2"
+                      Classes="tui-btn outline compact"
+                      Content="更改"
+                      Click="ChangeDataDirectory_Click"/>
+            </Grid>
+            <TextBlock Text="账号配置、课程清单、Cookies 与运行日志等数据均存储在此目录中。"
+                       Classes="muted" FontSize="11.5"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Panel 2: Proxy -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <Grid ColumnDefinitions="*,Auto" Margin="20,16,20,12">
+            <TextBlock Text="代理" Classes="section-title" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1"
+                       IsVisible="{Binding IsChinaAccelerated}"
+                       Text="已由中国大陆一键加速接管"
+                       Classes="muted"
+                       VerticalAlignment="Center"/>
+          </Grid>
+          <Border Classes="tui-divider"/>
+          <StackPanel Margin="20,14" Spacing="10" IsEnabled="{Binding CanEditNetworkConfig}">
+            <Grid ColumnDefinitions="*,110,Auto" ColumnSpacing="8">
+              <TextBox Text="{Binding ProxyUrl}" PlaceholderText="例如：socks5://127.0.0.1"/>
+              <TextBox Grid.Column="1" Text="{Binding ProxyPort}" PlaceholderText="端口"/>
+              <Button Grid.Column="2"
+                      Classes="tui-btn outline compact"
+                      Command="{Binding SaveProxyCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <icons:MaterialIcon Kind="ContentSaveOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                  <TextBlock Text="保存" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+            </Grid>
+            <Grid ColumnDefinitions="200,200,*" ColumnSpacing="8">
+              <TextBox Text="{Binding ProxyUsername}" PlaceholderText="用户名（可选）"/>
+              <TextBox Grid.Column="1" Text="{Binding ProxyPassword}" PasswordChar="●" PlaceholderText="密码（可选）"/>
+            </Grid>
+            <TextBlock Text="支持 HTTP / HTTPS / SOCKS5，留空保存后会回退到环境变量代理或系统代理。"
+                       Classes="muted" FontSize="11.5"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Panel 3: Mirrors / Download Sources -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <Grid ColumnDefinitions="*,Auto" Margin="20,16,20,12">
+            <TextBlock Text="源" Classes="section-title" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1"
+                       IsVisible="{Binding IsChinaAccelerated}"
+                       Text="已由中国大陆一键加速接管"
+                       Classes="muted"
+                       VerticalAlignment="Center"/>
+          </Grid>
+          <Border Classes="tui-divider"/>
+
+          <StackPanel IsEnabled="{Binding CanEditNetworkConfig}">
+            <!-- GitHub Mirror -->
+            <StackPanel Margin="20,14" Spacing="8">
+              <TextBlock Text="GitHub 代理" Classes="field-label"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Text="{Binding GitHubMirrorUrl}" PlaceholderText="例如：https://cdn.gh-proxy.org"/>
+                <Button Grid.Column="1" Classes="tui-btn outline compact" Command="{Binding SaveGitHubMirrorCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <icons:MaterialIcon Kind="ContentSaveOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                    <TextBlock Text="保存" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+              </Grid>
+              <TextBlock Text="用于加速 GitHub 文件下载，留空使用默认策略。" Classes="muted" FontSize="11.5"/>
+            </StackPanel>
+
+            <Border Classes="tui-divider"/>
+
+            <!-- PyPI Mirror -->
+            <StackPanel Margin="20,14" Spacing="8">
+              <TextBlock Text="PyPI 镜像源" Classes="field-label"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Text="{Binding PyPiMirrorUrl}" PlaceholderText="例如：https://pypi.tuna.tsinghua.edu.cn/simple"/>
+                <Button Grid.Column="1" Classes="tui-btn outline compact" Command="{Binding SavePyPiMirrorCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <icons:MaterialIcon Kind="ContentSaveOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                    <TextBlock Text="保存" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+              </Grid>
+              <TextBlock Text="用于加速 Pix2Text 与 pip 依赖安装，留空使用默认源。" Classes="muted" FontSize="11.5"/>
+            </StackPanel>
+
+            <Border Classes="tui-divider"/>
+
+            <!-- HuggingFace Mirror -->
+            <StackPanel Margin="20,14" Spacing="8">
+              <TextBlock Text="HuggingFace 镜像源" Classes="field-label"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox Text="{Binding HuggingFaceMirrorUrl}" PlaceholderText="例如：https://hf-mirror.com"/>
+                <Button Grid.Column="1" Classes="tui-btn outline compact" Command="{Binding SaveHuggingFaceMirrorCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <icons:MaterialIcon Kind="ContentSaveOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                    <TextBlock Text="保存" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+              </Grid>
+              <TextBlock Text="用于加速首次启动 Pix2Text 时补下载公式检测模型权重，留空使用官方源。" Classes="muted" FontSize="11.5"/>
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Panel 4: Troubleshooting -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <TextBlock Text="故障排除" Classes="section-title" Margin="20,16,20,12"/>
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="忽略系统 PATH"
+                              Description="开启后启动 Pix2Text 服务与包管理器时不再合并系统 PATH">
+            <ctrl:TuiSwitch IsChecked="{Binding Settings.IgnoreSystemPath}"/>
+          </ctrl:TuiSettingRow>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="扫描环境"
+                              Description="扫描当前目录文件并重建 Pix2Text 环境状态，适用于配置异常丢失">
+            <Button Classes="tui-btn danger compact"
+                    Command="{Binding ScanAndRebuildCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <icons:MaterialIcon Kind="Refresh" Width="14" Height="14" VerticalAlignment="Center"/>
+                <TextBlock Text="扫描并重建" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+          </ctrl:TuiSettingRow>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="清空浏览器缓存"
+                              Description="清理 Playwright 浏览器缓存目录（UserData）以排除异常会话问题">
+            <Button Classes="tui-btn outline compact"
+                    Command="{Binding ClearBrowserDataCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <icons:MaterialIcon Kind="PlayCircleOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                <TextBlock Text="执行" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+          </ctrl:TuiSettingRow>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="清空虚拟环境"
+                              Description="移除 Pix2TextRuntime 目录，下次可在「Pix2Text」重新部署">
+            <Button Classes="tui-btn outline compact"
+                    Command="{Binding ClearVirtualEnvCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <icons:MaterialIcon Kind="PlayCircleOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                <TextBlock Text="执行" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+          </ctrl:TuiSettingRow>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="清空 Python 缓存"
+                              Description="清理本地 .uv-cache 缓存包以释放空间或修复损坏的轮子文件">
+            <Button Classes="tui-btn outline compact"
+                    Command="{Binding ClearPythonCacheCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <icons:MaterialIcon Kind="PlayCircleOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                <TextBlock Text="执行" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+          </ctrl:TuiSettingRow>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="修复 Pix2Text 环境"
+                              Description="重新安装推荐兼容版本（v1.1.7）并校验服务依赖完整性">
+            <Button Classes="tui-btn outline compact"
+                    Command="{Binding RepairPix2TextCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <icons:MaterialIcon Kind="WrenchOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                <TextBlock Text="修复" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+          </ctrl:TuiSettingRow>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="清空运行日志"
+                              Description="清空内存日志记录及磁盘 Log 文件夹中的历史日志文件">
+            <Button Classes="tui-btn outline compact"
+                    Command="{Binding ClearLogsDirectoryCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <icons:MaterialIcon Kind="PlayCircleOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                <TextBlock Text="执行" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+          </ctrl:TuiSettingRow>
+
+          <Border Classes="tui-divider"/>
+
+          <TextBlock Text="清空虚拟环境后，前往「Pix2Text」页面点击安装或修复即可重新创建独立 Python 环境。"
+                     Classes="muted"
+                     FontSize="11.5"
+                     Margin="20,12"/>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

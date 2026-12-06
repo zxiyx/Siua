@@ -3,11 +3,17 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Playwright;
+using Siua.Common;
 
 namespace Siua.Core.Zhs;
 
 /// <summary>处理智慧树学习弹窗；累计时长课程通过目录标记确认完成。</summary>
-public sealed class ZhsStudyVideoPage(IPage page, Action<string>? log = null, string? diagnosticDirectory = null)
+public sealed class ZhsStudyVideoPage(
+    IPage page,
+    Action<string>? log = null,
+    string? diagnosticDirectory = null,
+    OverlayInterceptor? overlayInterceptor = null,
+    GlobalSettings? settings = null)
 {
     private ILocator Video => page.Locator("#vjs_container_html5_api").First;
     private const string KnownDialogs = ".dialog-warn, .dialog-read, #playTopic-dialog, .ai-class-exercise-dialog";
@@ -15,15 +21,43 @@ public sealed class ZhsStudyVideoPage(IPage page, Action<string>? log = null, st
 
     public async Task RunWithPopupHandlingAsync(Func<Task> action, CancellationToken token = default)
     {
+        var autoLearnAttempts = 0;
+        var dialogAttempts = 0;
         while (true)
         {
             await CloseStudyPopupsAsync(token);
             try { await action().WaitAsync(token); return; }
-            catch (TimeoutException) when (!page.IsClosed)
+            catch (Exception ex) when (
+                (ex is TimeoutException || (ex is PlaywrightException && OverlayHtmlParser.IsOverlayBlockingError(ex, ex.Message))) &&
+                !page.IsClosed)
             {
-                if (await page.Locator(Dialogs).Filter(new() { Visible = true }).CountAsync() == 0) throw;
-                // 点击期间新出现遮罩时处理后重试原操作，不跳过当前小节。
-                await CloseStudyPopupsAsync(token);
+                if (overlayInterceptor is not null &&
+                    await overlayInterceptor.TryDismissVisibleOverlaysAsync(page, token))
+                {
+                    continue;
+                }
+
+                // 启用遮罩自学习时，先尝试识别未知阻塞弹窗（如未适配的 .el-overlay / [role='dialog']），避免直接卡在手动等待。
+                if (overlayInterceptor is not null &&
+                    settings is { EnableOverlayInterceptor: true, AutoLearnOverlayOnError: true } &&
+                    autoLearnAttempts < 2 &&
+                    await page.Locator(KnownDialogs).Filter(new() { Visible = true }).CountAsync() == 0)
+                {
+                    autoLearnAttempts++;
+                    if (await overlayInterceptor.TryAutoLearnAndDismissAsync(page, ex, "智慧树页面操作被遮罩阻挡", token))
+                        continue;
+                }
+
+                if (await page.Locator(Dialogs).Filter(new() { Visible = true }).CountAsync() > 0 &&
+                    dialogAttempts < 2)
+                {
+                    dialogAttempts++;
+                    // 点击期间新出现遮罩时处理后重试原操作，不跳过当前小节。
+                    await CloseStudyPopupsAsync(token);
+                    continue;
+                }
+
+                throw;
             }
         }
     }
@@ -34,8 +68,15 @@ public sealed class ZhsStudyVideoPage(IPage page, Action<string>? log = null, st
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (overlayInterceptor is not null &&
+                await overlayInterceptor.TryDismissVisibleOverlaysAsync(page, cancellationToken))
+            {
+                continue;
+            }
+
             var unknown = page.Locator(Dialogs).Filter(new LocatorFilterOptions { Visible = true });
             // 已知弹窗内的 role=dialog 不是新窗口；独立遮罩仅在没有已知窗口时接管。
+            var handledUnknownByRule = false;
             foreach (var candidate in await unknown.ElementHandlesAsync())
             {
                 try
@@ -44,21 +85,37 @@ public sealed class ZhsStudyVideoPage(IPage page, Action<string>? log = null, st
                         (node, known) => !node.closest(known) && !node.querySelector(known) &&
                             (!node.matches('.v-modal') || ![...document.querySelectorAll(known)].some(n => n.getBoundingClientRect().height > 0))
                         """, KnownDialogs)) continue;
+
+                    if (overlayInterceptor is not null &&
+                        await overlayInterceptor.HasMatchingVisibleCustomOverlayAsync(page))
+                    {
+                        if (await overlayInterceptor.TryDismissVisibleOverlaysAsync(page, cancellationToken))
+                        {
+                            handledUnknownByRule = true;
+                            break;
+                        }
+                    }
+
                     await WaitForManualCloseAsync(candidate, cancellationToken);
                 }
                 finally { await candidate.DisposeAsync(); }
             }
+            if (handledUnknownByRule)
+                continue;
+
             var closed = false;
             var pending = false;
             ILocator? failedDialog = null;
-            foreach (var (selector, closeSelector) in new[]
+            foreach (var (ruleId, selector, closeSelector) in new[]
             {
-                (".dialog-warn", ".talk-later-btn"),
-                (".dialog-read", ".iconguanbi"),
-                ("#playTopic-dialog", ".dialog-footer .btn, button[aria-label='Close']"),
-                (".ai-class-exercise-dialog", ".ai-class-exercise-dialog-header .header-icon")
+                (OverlayRuleDefaults.ZhsWarnId, ".dialog-warn", ".talk-later-btn"),
+                (OverlayRuleDefaults.ZhsReadId, ".dialog-read", ".iconguanbi"),
+                (OverlayRuleDefaults.ZhsVideoQuizId, "#playTopic-dialog", ".dialog-footer .btn, button[aria-label='Close']"),
+                (OverlayRuleDefaults.ZhsAiExerciseId, ".ai-class-exercise-dialog", ".ai-class-exercise-dialog-header .header-icon")
             })
             {
+                if (settings is not null && !settings.IsBuiltInRuleEnabled(ruleId))
+                    continue;
                 var dialog = page.Locator(selector).First;
                 if (await dialog.CountAsync() == 0 || !await dialog.IsVisibleAsync())
                     continue;

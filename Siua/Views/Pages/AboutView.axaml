@@ -1,13 +1,96 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:Siua.ViewModels"
- x:Class="Siua.Views.Pages.AboutView" x:DataType="vm:AboutViewModel">
- <ScrollViewer HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="28,24" Spacing="24">
-  <StackPanel Spacing="6"><TextBlock Text="关于 Siua" Classes="web-title"/><TextBlock Text="一个清晰、可配置的学习工作区。" Classes="web-muted"/></StackPanel>
-  <Border Classes="panel" Padding="32"><StackPanel Spacing="24">
-   <Grid ColumnDefinitions="64,*" ColumnSpacing="22"><Image Source="../../Assets/siua.ico" Width="64" Height="64"/><StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6"><TextBlock Text="Siua" FontSize="28" FontWeight="Bold"/><TextBlock Text="多平台课程学习助手 · v1.1.7" Classes="web-muted"/></StackPanel></Grid>
-   <Border Height="1" Background="{DynamicResource WebBorder}"/>
-   <TextBlock Text="将课程管理、账号登录、执行策略与运行日志集中在一个工作区。支持学习通和智慧树，按需使用 AI 与本地文字识别服务。" TextWrapping="Wrap" LineHeight="24" MaxWidth="700" HorizontalAlignment="Left"/>
-   <Grid ColumnDefinitions="*,*,*" ColumnSpacing="20"><StackPanel Spacing="7"><TextBlock Text="开发者" Classes="web-label"/><TextBlock Text="zxiyx"/></StackPanel><StackPanel Grid.Column="1" Spacing="7"><TextBlock Text="桌面框架" Classes="web-label"/><TextBlock Text="Avalonia + SukiUI"/></StackPanel><StackPanel Grid.Column="2" Spacing="7"><TextBlock Text="自动化引擎" Classes="web-label"/><TextBlock Text="Playwright"/></StackPanel></Grid>
-   <TextBlock Text="项目主页、交流社区及联系方式位于左侧底部。" Classes="web-muted"/>
-  </StackPanel></Border>
- </StackPanel></ScrollViewer>
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Siua.ViewModels"
+             xmlns:ctrl="using:Siua.Controls"
+             xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Siua.Views.Pages.AboutView"
+             x:DataType="vm:AboutViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="32,4,32,28" Spacing="16">
+      <ctrl:TuiPageHeader Title="关于"
+                          Subtitle="轻量简洁的桌面刷课工具"/>
+
+      <!-- Panel 1: Brand Hero & Actions -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <Grid ColumnDefinitions="48,*,Auto" ColumnSpacing="16" Margin="24,20">
+            <ctrl:SiuaLogo Width="48" Height="48" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Siua" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Border Classes="tui-badge" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding VersionText}" Classes="badge-text"/>
+                </Border>
+              </StackPanel>
+              <TextBlock Text="多平台课程学习助手" Classes="muted"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button Classes="tui-btn outline compact"
+                      Command="{Binding OpenUrlCommand}"
+                      CommandParameter="https://github.com/zxiyx/Siua">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <icons:MaterialIcon Kind="Github" Width="15" Height="15" VerticalAlignment="Center"/>
+                  <TextBlock Text="GitHub 仓库" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="tui-btn outline compact"
+                      Command="{Binding CheckForUpdateCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <icons:MaterialIcon Kind="Update" Width="15" Height="15" VerticalAlignment="Center"/>
+                  <TextBlock Text="{Binding CheckUpdateButtonText}" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <StackPanel Margin="24,16" Spacing="8">
+            <TextBlock Text="支持学习通与智慧树平台，集成了多课任务、自动登录与 Cookies 保存、遮罩拦截、AI 自动答题及本地 Pix2Text 识图等功能。"
+                       TextWrapping="Wrap"
+                       LineHeight="22"
+                       Foreground="{DynamicResource TuiMuted}"/>
+            <TextBlock IsVisible="{Binding HasUpdateStatusText}"
+                       Text="{Binding UpdateStatusText}"
+                       Classes="muted"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Panel 2: Metadata Rows -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <TextBlock Text="项目信息" Classes="section-title" Margin="20,16,20,12"/>
+          <Border Classes="tui-divider"/>
+
+          <Grid ColumnDefinitions="160,*" Margin="20,13">
+            <TextBlock Text="当前版本" Classes="muted" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="{Binding VersionText}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <Grid ColumnDefinitions="160,*" Margin="20,13">
+            <TextBlock Text="开发者" Classes="muted" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="zxiyx" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <Grid ColumnDefinitions="160,*" Margin="20,13">
+            <TextBlock Text="桌面框架" Classes="muted" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="Avalonia UI" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <Grid ColumnDefinitions="160,*" Margin="20,13">
+            <TextBlock Text="自动化引擎" Classes="muted" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="Playwright" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          </Grid>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
 </UserControl>

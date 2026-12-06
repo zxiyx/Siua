@@ -1,57 +1,158 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- xmlns:vm="using:Siua.ViewModels" xmlns:co="using:Siua.Common" xmlns:suki="https://github.com/kikipoulet/SukiUI"
- xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
- x:Class="Siua.Views.Pages.AccountEditView" x:DataType="vm:AccountEditViewModel">
- <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-  <StackPanel Margin="28,24" Spacing="24">
-   <Grid ColumnDefinitions="*,160" ColumnSpacing="20">
-    <StackPanel Spacing="6"><TextBlock Text="账号与登录" Classes="web-title"/><TextBlock Text="管理平台账号与登录状态，下次开始更轻松。" Classes="web-muted"/></StackPanel>
-    <ComboBox Grid.Column="1" ItemsSource="{Binding Platforms}" SelectedItem="{Binding Settings.CurrentPlatform}" HorizontalAlignment="Stretch" VerticalAlignment="Center" IsEnabled="{Binding !IsSaving}"/>
-   </Grid>
-   <suki:InfoBar Message="{Binding InfoMessage}" co:InfoBarExtensions.Severity="{Binding InfoSeverity}" IsClosable="True" IsOpen="{Binding IsInfoOpen, Mode=TwoWay}" IsVisible="{Binding IsInfoOpen}"/>
-   <Grid ColumnDefinitions="270,*" ColumnSpacing="24">
-    <Border Classes="panel" Padding="0" VerticalAlignment="Top">
-     <Grid RowDefinitions="Auto,*,Auto" MinHeight="400">
-      <Border Padding="18,18" BorderBrush="{DynamicResource WebBorder}" BorderThickness="0,0,0,1">
-       <Grid ColumnDefinitions="*,Auto"><TextBlock Text="已保存账号" Classes="web-section"/><Border Grid.Column="1" Classes="badge"><TextBlock Text="{Binding Accounts.Count}" FontSize="11" Foreground="{DynamicResource WebAccent}"/></Border></Grid>
-      </Border>
-      <Grid Grid.Row="1" Margin="8" IsEnabled="{Binding !IsSaving}">
-       <ListBox ItemsSource="{Binding Accounts}" SelectedItem="{Binding SelectedAccount}" Classes="web-nav" MaxHeight="440">
-        <ListBox.ItemTemplate><DataTemplate x:DataType="co:LoginAccount">
-         <Grid ColumnDefinitions="30,*" ColumnSpacing="8"><icons:MaterialIcon Kind="AccountCircleOutline" Width="24" Height="24" VerticalAlignment="Center"/><StackPanel Grid.Column="1" Spacing="5"><TextBlock Text="{Binding DisplayName}" FontWeight="Medium" TextTrimming="CharacterEllipsis"/><TextBlock Text="{Binding Platform}" Classes="web-muted" FontSize="11"/></StackPanel></Grid>
-        </DataTemplate></ListBox.ItemTemplate>
-       </ListBox>
-       <StackPanel IsVisible="{Binding !Accounts.Count}" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Center"><icons:MaterialIcon Kind="AccountPlusOutline" Width="30" Height="30" Foreground="{DynamicResource WebMuted}" HorizontalAlignment="Center"/><TextBlock Text="尚未添加账号" Classes="web-muted"/></StackPanel>
-      </Grid>
-      <Border Grid.Row="2" Padding="16" BorderBrush="{DynamicResource WebBorder}" BorderThickness="0,1,0,0"><Button Classes="web" Content="＋  添加账号" Command="{Binding NewAccountCommand}" HorizontalAlignment="Stretch"/></Border>
-     </Grid>
-    </Border>
-    <StackPanel Grid.Column="1" Spacing="18">
-     <Border Classes="panel">
-      <suki:BusyArea IsBusy="{Binding IsSaving}">
-       <StackPanel Spacing="20" IsEnabled="{Binding !IsSaving}">
-        <StackPanel Spacing="5"><TextBlock Text="{Binding EditorTitle}" Classes="web-section"/><TextBlock Text="在工作台启用自动登录后，选择这里保存的账号。" Classes="web-muted"/></StackPanel>
-        <StackPanel Spacing="7"><TextBlock Text="账号备注" Classes="web-label"/><TextBox Text="{Binding AccountName}" PlaceholderText="例如：我的学习账号（选填）" MaxLength="40"/></StackPanel>
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
-         <StackPanel Spacing="7"><TextBlock Text="登录账号" Classes="web-label"/><TextBox Text="{Binding Username}" PlaceholderText="手机号 / 平台账号" MaxLength="100"/></StackPanel>
-         <StackPanel Grid.Column="1" Spacing="7"><TextBlock Text="登录密码" Classes="web-label"/><TextBox Text="{Binding Password}" PasswordChar="●" PlaceholderText="{Binding PasswordHint}" MaxLength="256"/></StackPanel>
-        </Grid>
-        <TextBlock Text="编辑时密码留空会保留原密码。账号密码以明文保存在本机配置中。" Classes="web-muted" FontSize="11"/>
-        <Border Height="1" Background="{DynamicResource WebBorder}"/>
-        <Grid ColumnDefinitions="*,Auto">
-         <StackPanel Spacing="5"><TextBlock Text="记住登录状态" FontWeight="Medium"/><TextBlock Text="保存 Cookies，下次启动时优先恢复登录。" Classes="web-muted"/></StackPanel>
-         <ToggleButton Grid.Column="1" Classes="Switch" IsChecked="{Binding RememberLogin}" VerticalAlignment="Center"/>
-        </Grid>
-        <Border Background="{DynamicResource WebCanvas}" CornerRadius="6" Padding="14">
-         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10"><TextBlock Text="{Binding LoginStateText}" Classes="web-muted" VerticalAlignment="Center"/><Button Grid.Column="1" Classes="web subtle" Content="清除" Command="{Binding ClearLoginStateCommand}" Padding="10,5"/></Grid>
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Siua.ViewModels"
+             xmlns:co="using:Siua.Common"
+             xmlns:ctrl="using:Siua.Controls"
+             xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Siua.Views.Pages.AccountEditView"
+             x:DataType="vm:AccountEditViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="32,4,32,28" Spacing="16">
+      <!-- Header -->
+      <ctrl:TuiPageHeader Title="账号管理"
+                          Subtitle="管理平台账号与本地保存的 Cookies">
+        <ListBox Classes="tui-segments"
+                 ItemsSource="{Binding Platforms}"
+                 SelectedItem="{Binding Settings.CurrentPlatform}"
+                 IsEnabled="{Binding !IsSaving}"/>
+      </ctrl:TuiPageHeader>
+
+      <!-- Inline Status Banner -->
+      <ctrl:TuiBanner IsVisible="{Binding IsInfoOpen}"
+                      Message="{Binding InfoMessage}"
+                      Severity="{Binding InfoSeverity}"
+                      DismissCommand="{Binding DismissInfoCommand}"/>
+
+      <!-- Master-Detail Panels -->
+      <Grid ColumnDefinitions="280,*" ColumnSpacing="16">
+        <!-- Left Saved Accounts Panel -->
+        <Border Grid.Column="0" Classes="tui-panel" Padding="0">
+          <Grid RowDefinitions="Auto,Auto,*">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="20,14,14,12">
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock Text="已保存账号" Classes="section-title" VerticalAlignment="Center"/>
+                <Border Classes="tui-badge" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Accounts.Count}" Classes="badge-text" FontWeight="SemiBold"/>
+                </Border>
+              </StackPanel>
+              <Button Grid.Column="1"
+                      Classes="tui-btn outline compact"
+                      Content="＋ 新建"
+                      Command="{Binding NewAccountCommand}"
+                      IsEnabled="{Binding !IsSaving}"/>
+            </Grid>
+
+            <Border Grid.Row="1" Classes="tui-divider"/>
+
+            <Grid Grid.Row="2" Margin="10,8" IsEnabled="{Binding !IsSaving}">
+              <ListBox ItemsSource="{Binding Accounts}"
+                       SelectedItem="{Binding SelectedAccount}"
+                       Classes="tui-list"
+                       ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="co:LoginAccount">
+                    <Grid ColumnDefinitions="24,*" ColumnSpacing="10">
+                      <icons:MaterialIcon Kind="AccountCircleOutline" Width="18" Height="18"
+                                          Foreground="{DynamicResource TuiMuted}" VerticalAlignment="Center"/>
+                      <StackPanel Grid.Column="1" Spacing="2">
+                        <TextBlock Text="{Binding DisplayName}" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Platform}" Classes="muted" FontSize="11"/>
+                      </StackPanel>
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+
+              <StackPanel IsVisible="{Binding !Accounts.Count}"
+                          Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Center"
+                          Margin="16">
+                <icons:MaterialIcon Kind="AccountPlusOutline" Width="24" Height="24"
+                                    Foreground="{DynamicResource TuiSubtle}" HorizontalAlignment="Center"/>
+                <TextBlock Text="当前平台暂无账号" Classes="muted" HorizontalAlignment="Center"/>
+              </StackPanel>
+            </Grid>
+          </Grid>
         </Border>
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16"><Button Classes="web danger" Content="删除账号" Command="{Binding DeleteAccountCommand}" HorizontalAlignment="Left"/><Button Grid.Column="1" Classes="web primary" Content="保存账号" Command="{Binding SaveAccountCommand}" MinWidth="110"/></Grid>
-       </StackPanel>
-      </suki:BusyArea>
-     </Border>
-     <StackPanel Spacing="7" Margin="4,0"><TextBlock Text="{Binding PlatformHint}" Classes="web-muted" FontSize="11"/><TextBlock Text="Cookies 单独加密保存在本机。仅保存登录状态时可不填密码，首次在浏览器中手动登录。" Classes="web-muted" FontSize="11"/></StackPanel>
+
+        <!-- Right Editor Panel -->
+        <Border Grid.Column="1" Classes="tui-panel" Padding="0">
+          <StackPanel>
+            <ProgressBar Classes="tui-progress" IsIndeterminate="True" IsVisible="{Binding IsSaving}"/>
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="20,16,20,12">
+              <TextBlock Text="{Binding EditorTitle}" Classes="section-title" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1"
+                         Text="在「开始刷课」启用自动登录后可直接选用"
+                         Classes="muted"
+                         VerticalAlignment="Center"/>
+            </Grid>
+
+            <Border Classes="tui-divider"/>
+
+            <StackPanel Margin="20,16" Spacing="14" IsEnabled="{Binding !IsSaving}">
+              <StackPanel Spacing="6">
+                <TextBlock Text="账号备注" Classes="field-label"/>
+                <TextBox Text="{Binding AccountName}" PlaceholderText="例如：我的学习账号（选填）" MaxLength="40"/>
+              </StackPanel>
+
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="14">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="登录账号" Classes="field-label"/>
+                  <TextBox Text="{Binding Username}" PlaceholderText="手机号 / 平台账号" MaxLength="100"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="6">
+                  <TextBlock Text="登录密码" Classes="field-label"/>
+                  <TextBox Text="{Binding Password}" PasswordChar="●"
+                           PlaceholderText="{Binding PasswordHint}" MaxLength="256"/>
+                </StackPanel>
+              </Grid>
+
+              <StackPanel Spacing="3">
+                <TextBlock Text="编辑时密码留空会保留原密码；若仅保存登录状态可不填密码，首次在浏览器中手动登录。"
+                           Classes="muted" FontSize="11.5"/>
+                <TextBlock Text="{Binding PlatformHint}" Classes="muted" FontSize="11.5"/>
+              </StackPanel>
+            </StackPanel>
+
+            <Border Classes="tui-divider"/>
+
+            <ctrl:TuiSettingRow Margin="20,14"
+                                Title="记住登录状态"
+                                Description="保存并本机加密 Cookies，下次启动时优先恢复会话"
+                                IsEnabled="{Binding !IsSaving}">
+              <ctrl:TuiSwitch IsChecked="{Binding RememberLogin}"/>
+            </ctrl:TuiSettingRow>
+
+            <Border Classes="tui-divider"/>
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="20,14" IsEnabled="{Binding !IsSaving}">
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="登录状态" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding LoginStateText}" Classes="muted" FontSize="12"/>
+              </StackPanel>
+              <Button Grid.Column="1"
+                      Classes="tui-btn outline compact"
+                      Content="清除 Cookies"
+                      Command="{Binding ClearLoginStateCommand}"
+                      VerticalAlignment="Center"/>
+            </Grid>
+
+            <Border Classes="tui-divider"/>
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="20,14" IsEnabled="{Binding !IsSaving}">
+              <Button Classes="tui-btn danger compact"
+                      Content="删除账号"
+                      Command="{Binding DeleteAccountCommand}"
+                      HorizontalAlignment="Left"/>
+              <Button Grid.Column="1"
+                      Classes="tui-btn primary compact"
+                      Content="保存账号"
+                      Command="{Binding SaveAccountCommand}"
+                      MinWidth="104"/>
+            </Grid>
+          </StackPanel>
+        </Border>
+      </Grid>
     </StackPanel>
-   </Grid>
-  </StackPanel>
- </ScrollViewer>
+  </ScrollViewer>
 </UserControl>

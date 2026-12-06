@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -56,7 +56,15 @@ public sealed class XxtPageResolver
         {
             cancellationToken.ThrowIfCancellationRequested();
             _mainFrame = null;
-            _logService.AddLog(LogLevel.Error, "Xxt", $"章节内容加载失败：{exception}");
+            await PageErrorDiagnostics.ReportErrorAsync(
+                _page,
+                _settings,
+                _logService,
+                "Xxt",
+                $"章节内容加载失败：{exception}",
+                exception,
+                LearningPlatformCatalog.XueXiTong,
+                cancellationToken);
             return false;
         }
     }
@@ -386,6 +394,8 @@ public sealed class XxtPageResolver
 
     private async Task CloseChapterNoticeAsync()
     {
+        if (!_settings.IsBuiltInRuleEnabled(OverlayRuleDefaults.XxtChapterNoticeId))
+            return;
         try
         {
             var popup = _page.Locator("div.popHead > #popHeadFocus");

@@ -31,7 +31,14 @@ public partial class AccountEditViewModel : ViewModelBase
             ? $"已保存 · {time:yyyy-MM-dd HH:mm}（有效性以实际登录为准）" : "尚未保存登录状态";
     [ObservableProperty] private bool _isInfoOpen;
     [ObservableProperty] private string _infoMessage = "";
-    [ObservableProperty] private NotificationType _infoSeverity = NotificationType.Information;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsInfoSuccess))]
+    [NotifyPropertyChangedFor(nameof(IsInfoWarning))]
+    [NotifyPropertyChangedFor(nameof(IsInfoError))]
+    private NotificationType _infoSeverity = NotificationType.Information;
+    public bool IsInfoSuccess => InfoSeverity == NotificationType.Success;
+    public bool IsInfoWarning => InfoSeverity == NotificationType.Warning;
+    public bool IsInfoError => InfoSeverity == NotificationType.Error;
     public string EditorTitle => SelectedAccount is null ? "添加账号" : "编辑账号";
     public string PasswordHint => SelectedAccount is null ? "密码（仅记住登录状态时可留空）" : "留空则保留已保存的密码";
     public string PlatformHint => Settings.CurrentPlatform == LearningPlatformCatalog.XueXiTong
@@ -198,6 +205,9 @@ public partial class AccountEditViewModel : ViewModelBase
         NewAccount();
         RequestClose?.Invoke();
     }
+
+    [RelayCommand]
+    private void DismissInfo() => IsInfoOpen = false;
 
     private void ShowInfo(string message, NotificationType severity)
     {

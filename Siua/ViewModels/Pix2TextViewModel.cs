@@ -1,0 +1,476 @@
+using System;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Material.Icons;
+using Siua.Common;
+using Siua.Services;
+
+namespace Siua.ViewModels;
+
+/// <summary>表示本地已安装的 Pix2Text 版本条目。</summary>
+public sealed record InstalledPix2TextVersionItem(
+    string Version,
+    string DisplayVersion,
+    string LocationText,
+    bool IsRecommended);
+
+/// <summary>表示可从 PyPI 镜像下载安装的 Pix2Text 版本条目。</summary>
+public sealed record DownloadablePix2TextVersionItem(
+    string Version,
+    string DisplayVersion,
+    string Subtitle,
+    bool IsRecommended,
+    bool IsInstalled,
+    string ActionText);
+
+/// <summary>管理 Pix2Text 服务启停、运行环境组件与版本下载。</summary>
+public partial class Pix2TextViewModel : PageBase
+{
+    private readonly GlobalSettings _settings;
+    private readonly Pix2TextService _pix2TextService;
+    private readonly Pix2TextVersionCatalogService _catalogService;
+    private bool _initialized;
+
+    public Pix2TextViewModel(
+        GlobalSettings settings,
+        Pix2TextService pix2TextService,
+        Pix2TextVersionCatalogService catalogService)
+        : base("Pix2Text 环境", MaterialIconKind.CubeOutline, 4)
+    {
+        _settings = settings;
+        _pix2TextService = pix2TextService;
+        _catalogService = catalogService;
+
+        _pix2TextService.ProgressChanged += OnServiceProgressChanged;
+        _pix2TextService.StateChanged += OnServiceStateChanged;
+
+        ServiceSubtitle = $"本地文字与公式识别服务 · {_settings.Pix2TextHost}:{_settings.Pix2TextPort}";
+        UvSubtitle = "uv / uvx 包管理工具 · 未检测";
+        PythonSubtitle = "Python 3.11 独立虚拟环境 · 未检测";
+        DependenciesSubtitle = "pix2text / cnstd / cnocr / rapidocr / optimum-onnxruntime 兼容依赖";
+    }
+
+    public ObservableCollection<InstalledPix2TextVersionItem> InstalledVersions { get; } = [];
+    public ObservableCollection<DownloadablePix2TextVersionItem> AvailableVersions { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowProgressPanel))]
+    [NotifyCanExecuteChangedFor(nameof(RefreshAllCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartServiceCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StopServiceCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RepairEnvironmentCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DownloadVersionCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UninstallRuntimeCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RemoveLocalUvCommand))]
+    private bool _isRefreshing;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowProgressPanel))]
+    [NotifyCanExecuteChangedFor(nameof(RefreshAllCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartServiceCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StopServiceCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RepairEnvironmentCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DownloadVersionCommand))]
+    [NotifyCanExecuteChangedFor(nameof(UninstallRuntimeCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RemoveLocalUvCommand))]
+    private bool _isBusy;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ServiceBadgeText))]
+    private bool _isStartingService;
+
+    [ObservableProperty] private bool _isInstalling;
+    [ObservableProperty] private bool _isLoadingAvailableVersions;
+
+    [ObservableProperty] private string _operationTitle = string.Empty;
+    [ObservableProperty] private string _operationStatus = string.Empty;
+    [ObservableProperty] private double _progressValue;
+    [ObservableProperty] private bool _isProgressIndeterminate;
+
+    public bool ShowProgressPanel => IsBusy || IsRefreshing;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasErrorMessage))]
+    private string _errorMessage = string.Empty;
+    public bool HasErrorMessage => !string.IsNullOrWhiteSpace(ErrorMessage);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ServiceBadgeText))]
+    private bool _isServiceRunning;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ServiceBadgeText))]
+    private bool _isServiceInstalled;
+
+    [ObservableProperty] private string _serviceSubtitle;
+
+    public string ServiceBadgeText => IsStartingService
+        ? "启动中"
+        : IsServiceRunning
+            ? "运行中"
+            : IsServiceInstalled ? "已就绪" : "未安装";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UvBadgeText))]
+    private bool _isUvInstalled;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(RemoveLocalUvCommand))]
+    private bool _isLocalUvManaged;
+
+    [ObservableProperty] private string _uvSubtitle;
+    public string UvBadgeText => IsUvInstalled ? "已下载" : "未下载";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PythonBadgeText))]
+    [NotifyCanExecuteChangedFor(nameof(UninstallRuntimeCommand))]
+    private bool _isPythonInstalled;
+
+    [ObservableProperty] private string _pythonSubtitle;
+    public string PythonBadgeText => IsPythonInstalled ? "已下载" : "未下载";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DependenciesBadgeText))]
+    private bool _areDependenciesReady;
+
+    [ObservableProperty] private string _dependenciesSubtitle;
+    public string DependenciesBadgeText => AreDependenciesReady ? "已就绪" : "未安装";
+
+    public bool HasInstalledVersions => InstalledVersions.Count > 0;
+    public bool HasAvailableVersions => AvailableVersions.Count > 0;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCatalogNotice))]
+    private string _catalogNotice = string.Empty;
+    public bool HasCatalogNotice => !string.IsNullOrWhiteSpace(CatalogNotice);
+
+    public void EnsureInitialized()
+    {
+        if (_initialized)
+            return;
+        _initialized = true;
+        _ = RefreshAllAsync();
+    }
+
+    private bool CanRunEnvironmentAction() => !IsBusy && !IsRefreshing;
+    private bool CanUninstallRuntime() => CanRunEnvironmentAction() && (IsPythonInstalled || IsServiceInstalled || HasInstalledVersions);
+    private bool CanRemoveLocalUv() => CanRunEnvironmentAction() && IsLocalUvManaged;
+
+    [RelayCommand(CanExecute = nameof(CanRunEnvironmentAction))]
+    public async Task RefreshAllAsync()
+    {
+        if (IsRefreshing)
+            return;
+
+        IsRefreshing = true;
+        IsLoadingAvailableVersions = true;
+        OperationTitle = "正在刷新 Pix2Text 环境状态";
+        OperationStatus = "检查本地运行环境并获取可下载版本…";
+        ProgressValue = 0;
+        IsProgressIndeterminate = true;
+
+        try
+        {
+            var envTask = _pix2TextService.InspectEnvironmentAsync();
+            var catalogTask = _catalogService.FetchAvailableVersionsAsync();
+
+            var snapshot = await envTask;
+            ApplyEnvironmentSnapshot(snapshot);
+
+            var catalog = await catalogTask;
+            ApplyVersionCatalog(catalog, snapshot.InstalledPix2TextVersion);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"刷新环境信息失败：{ex.Message}";
+        }
+        finally
+        {
+            IsLoadingAvailableVersions = false;
+            IsRefreshing = false;
+            if (!IsBusy)
+                IsProgressIndeterminate = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunEnvironmentAction))]
+    public async Task StartServiceAsync()
+    {
+        ErrorMessage = string.Empty;
+        IsBusy = true;
+        IsStartingService = true;
+        OperationTitle = "正在启动 Pix2Text 本地服务";
+        OperationStatus = "首次启动可能需要下载公式检测模型，请耐心等待…";
+        ProgressValue = 0;
+        IsProgressIndeterminate = true;
+
+        try
+        {
+            bool ok = await _pix2TextService.EnsureReadyAsync();
+            if (!ok && !string.IsNullOrWhiteSpace(_pix2TextService.ErrorMessage))
+                ErrorMessage = _pix2TextService.ErrorMessage!;
+        }
+        catch (OperationCanceledException)
+        {
+            // 用户停止服务属于正常取消。
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        finally
+        {
+            IsStartingService = false;
+            IsBusy = false;
+            IsProgressIndeterminate = false;
+            await InspectOnlyAsync();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunEnvironmentAction))]
+    public async Task StopServiceAsync()
+    {
+        ErrorMessage = string.Empty;
+        IsBusy = true;
+        OperationTitle = "正在停止 Pix2Text 服务";
+        OperationStatus = "清理托管进程与端口连接…";
+        IsProgressIndeterminate = true;
+
+        try
+        {
+            bool ok = await _pix2TextService.StopAsync();
+            if (!ok && !string.IsNullOrWhiteSpace(_pix2TextService.ErrorMessage))
+                ErrorMessage = _pix2TextService.ErrorMessage!;
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+            IsProgressIndeterminate = false;
+            await InspectOnlyAsync();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunEnvironmentAction))]
+    public Task RepairEnvironmentAsync() =>
+        InstallTargetVersionAsync(Pix2TextVersionCatalogService.RecommendedVersion, forceReinstall: true);
+
+    [RelayCommand(CanExecute = nameof(CanRunEnvironmentAction))]
+    public Task DownloadVersionAsync(DownloadablePix2TextVersionItem? item)
+    {
+        string version = item?.Version ?? Pix2TextVersionCatalogService.RecommendedVersion;
+        bool forceReinstall = item?.IsInstalled == true || HasInstalledVersions;
+        return InstallTargetVersionAsync(version, forceReinstall);
+    }
+
+    private async Task InstallTargetVersionAsync(string version, bool forceReinstall)
+    {
+        ErrorMessage = string.Empty;
+        IsBusy = true;
+        IsInstalling = true;
+        OperationTitle = $"正在安装 Pix2Text v{version}";
+        OperationStatus = "准备 uv、Python 3.11 与核心依赖…";
+        ProgressValue = 5;
+        IsProgressIndeterminate = false;
+
+        try
+        {
+            bool ok = await _pix2TextService.InstallVersionAsync(version, forceReinstall);
+            if (!ok && !string.IsNullOrWhiteSpace(_pix2TextService.ErrorMessage))
+                ErrorMessage = _pix2TextService.ErrorMessage!;
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        finally
+        {
+            IsInstalling = false;
+            IsBusy = false;
+            IsProgressIndeterminate = false;
+            await RefreshInstalledAndCatalogMarksAsync();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanUninstallRuntime))]
+    public async Task UninstallRuntimeAsync()
+    {
+        ErrorMessage = string.Empty;
+        IsBusy = true;
+        OperationTitle = "正在清理 Pix2Text 运行环境";
+        OperationStatus = "停止服务并删除 Pix2TextRuntime…";
+        IsProgressIndeterminate = true;
+
+        try
+        {
+            bool ok = await _pix2TextService.UninstallRuntimeAsync();
+            if (!ok && !string.IsNullOrWhiteSpace(_pix2TextService.ErrorMessage))
+                ErrorMessage = _pix2TextService.ErrorMessage!;
+        }
+        finally
+        {
+            IsBusy = false;
+            IsProgressIndeterminate = false;
+            await RefreshInstalledAndCatalogMarksAsync();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRemoveLocalUv))]
+    public async Task RemoveLocalUvAsync()
+    {
+        ErrorMessage = string.Empty;
+        IsBusy = true;
+        OperationTitle = "正在移除内置 uv";
+        OperationStatus = "清理 Siua 本地 uv 目录…";
+        IsProgressIndeterminate = true;
+
+        try
+        {
+            bool ok = await _pix2TextService.RemoveLocalUvAsync();
+            if (!ok && !string.IsNullOrWhiteSpace(_pix2TextService.ErrorMessage))
+                ErrorMessage = _pix2TextService.ErrorMessage!;
+        }
+        finally
+        {
+            IsBusy = false;
+            IsProgressIndeterminate = false;
+            await RefreshInstalledAndCatalogMarksAsync();
+        }
+    }
+
+    public void SimulateProgressForPreview(string title, string status, double percent, bool isIndeterminate = false)
+    {
+        OperationTitle = title;
+        OperationStatus = status;
+        ProgressValue = percent;
+        IsProgressIndeterminate = isIndeterminate;
+        IsBusy = true;
+    }
+
+    private async Task InspectOnlyAsync()
+    {
+        var snapshot = await _pix2TextService.InspectEnvironmentAsync();
+        ApplyEnvironmentSnapshot(snapshot);
+    }
+
+    private async Task RefreshInstalledAndCatalogMarksAsync()
+    {
+        var snapshot = await _pix2TextService.InspectEnvironmentAsync();
+        ApplyEnvironmentSnapshot(snapshot);
+
+        var currentItems = AvailableVersions.ToList();
+        AvailableVersions.Clear();
+        foreach (var item in currentItems)
+        {
+            bool installed = string.Equals(item.Version, snapshot.InstalledPix2TextVersion, StringComparison.OrdinalIgnoreCase);
+            AvailableVersions.Add(item with
+            {
+                IsInstalled = installed,
+                ActionText = installed ? "重新安装" : "下载安装"
+            });
+        }
+        OnPropertyChanged(nameof(HasAvailableVersions));
+    }
+
+    private void ApplyEnvironmentSnapshot(Pix2TextEnvironmentSnapshot snapshot)
+    {
+        IsServiceRunning = snapshot.IsServiceRunning;
+        IsServiceInstalled = snapshot.IsServiceInstalled;
+        ServiceSubtitle = $"本地文字与公式识别服务 · {snapshot.EndpointText}";
+
+        IsUvInstalled = snapshot.IsUvInstalled;
+        IsLocalUvManaged = snapshot.IsLocalUvManaged;
+        UvSubtitle = snapshot.IsUvInstalled
+            ? snapshot.IsLocalUvManaged
+                ? $"uv / uvx 包管理工具 · 内置路径 ({snapshot.UvPath})"
+                : $"uv / uvx 包管理工具 · 系统 PATH ({snapshot.UvPath})"
+            : "uv / uvx 包管理工具 · 点击右侧刷新自动下载安装";
+
+        IsPythonInstalled = snapshot.IsPythonInstalled;
+        PythonSubtitle = snapshot.IsPythonInstalled
+            ? $"Python {snapshot.PythonVersion ?? "3.11"} 独立虚拟环境 · {snapshot.RuntimeDirectory}"
+            : "Python 3.11 独立虚拟环境 · 尚未部署";
+
+        AreDependenciesReady = snapshot.AreDependenciesReady;
+        DependenciesSubtitle = snapshot.AreDependenciesReady && snapshot.InstalledPix2TextVersion is not null
+            ? $"pix2text {snapshot.InstalledPix2TextVersion} · cnstd 1.2.8 · rapidocr 3.9.2 · onnxruntime"
+            : "pix2text / cnstd / cnocr / rapidocr / optimum-onnxruntime 兼容依赖";
+
+        InstalledVersions.Clear();
+        if (snapshot.IsServiceInstalled && !string.IsNullOrWhiteSpace(snapshot.InstalledPix2TextVersion))
+        {
+            string ver = snapshot.InstalledPix2TextVersion;
+            bool recommended = string.Equals(ver, Pix2TextVersionCatalogService.RecommendedVersion, StringComparison.OrdinalIgnoreCase);
+            InstalledVersions.Add(new InstalledPix2TextVersionItem(
+                ver,
+                ver.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? ver : $"v{ver}",
+                snapshot.RuntimeDirectory,
+                recommended));
+        }
+
+        OnPropertyChanged(nameof(HasInstalledVersions));
+        UninstallRuntimeCommand.NotifyCanExecuteChanged();
+        RemoveLocalUvCommand.NotifyCanExecuteChanged();
+    }
+
+    private void ApplyVersionCatalog(Pix2TextVersionCatalogResult catalog, string? installedVersion)
+    {
+        AvailableVersions.Clear();
+        foreach (Pix2TextReleaseVersion entry in catalog.Versions)
+        {
+            bool installed = string.Equals(entry.Version, installedVersion, StringComparison.OrdinalIgnoreCase);
+            string subtitle = entry.IsRecommended
+                ? entry.ReleaseDate is not null
+                    ? $"已通过本软件兼容性验证 · 发布于 {entry.ReleaseDate}"
+                    : "已通过本软件核心依赖兼容性验证"
+                : entry.ReleaseDate is not null
+                    ? $"PyPI 发布日期 {entry.ReleaseDate}（核心推理依赖保持固定以兼容服务接口）"
+                    : "PyPI 官方发行版";
+
+            AvailableVersions.Add(new DownloadablePix2TextVersionItem(
+                entry.Version,
+                $"v{entry.Version}",
+                subtitle,
+                entry.IsRecommended,
+                installed,
+                installed ? "重新安装" : "下载安装"));
+        }
+
+        CatalogNotice = catalog.IsFallback
+            ? "PyPI 镜像暂不可达，已显示经过兼容性验证的推荐版本"
+            : string.Empty;
+        OnPropertyChanged(nameof(HasAvailableVersions));
+    }
+
+    private void OnServiceProgressChanged(Pix2TextProgress progress)
+    {
+        void Update()
+        {
+            OperationStatus = progress.Stage;
+            IsProgressIndeterminate = progress.IsIndeterminate;
+            if (progress.Percent.HasValue)
+                ProgressValue = progress.Percent.Value;
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            Update();
+        else
+            Dispatcher.UIThread.Post(Update);
+    }
+
+    private void OnServiceStateChanged()
+    {
+        if (IsBusy || IsRefreshing)
+            return;
+
+        Dispatcher.UIThread.Post(() => _ = InspectOnlyAsync());
+    }
+}

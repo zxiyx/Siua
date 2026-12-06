@@ -22,6 +22,7 @@ public sealed class XxtRunner
     private readonly ILogService _logService;
     private readonly Pix2TextService _ocrService;
     private readonly AiControlService _aiControlService;
+    private readonly OverlayInterceptor _overlayInterceptor;
     public bool CompletedSuccessfully { get; private set; }
 
     public XxtRunner(
@@ -36,6 +37,7 @@ public sealed class XxtRunner
         _logService = logService;
         _ocrService = ocrService;
         _aiControlService = aiControlService;
+        _overlayInterceptor = new OverlayInterceptor(settings, logService, LearningPlatformCatalog.XueXiTong);
     }
 
     public async Task<bool> RunAsync(CancellationToken cancellationToken = default)
@@ -46,6 +48,7 @@ public sealed class XxtRunner
         {
             cancellationToken.ThrowIfCancellationRequested();
             await _page.WaitForLoadStateAsync(LoadState.DOMContentLoaded);
+            await _overlayInterceptor.TryDismissVisibleOverlaysAsync(_page, cancellationToken);
             var resolver = new XxtPageResolver(_page, _settings, _logService);
             if (!await resolver.WaitLoadingAsync(cancellationToken))
             {
@@ -58,7 +61,7 @@ public sealed class XxtRunner
             chapterToken.ThrowIfCancellationRequested();
             if (resolver.HasResolutionErrors && (_settings.AutoTest || _settings.RandomTest))
             {
-                LogError("课程任务未能完整解析，已停止以避免漏掉章节测试");
+                await LogErrorWithPageAsync("课程任务未能完整解析，已停止以避免漏掉章节测试", cancellationToken: cancellationToken);
                 return false;
             }
 
@@ -73,6 +76,7 @@ public sealed class XxtRunner
             await ProcessDocumentsAsync(resolver.Docs, chapterToken);
 
             chapterToken.ThrowIfCancellationRequested();
+            await _overlayInterceptor.TryDismissVisibleOverlaysAsync(_page, chapterToken);
             if (!await resolver.NextPageAsync(chapterToken, beforeNavigation: () =>
                 {
                     chapterToken.ThrowIfCancellationRequested();
@@ -101,7 +105,7 @@ public sealed class XxtRunner
         catch (Exception exception) when (
             exception is PlaywrightException or TimeoutException && !_page.IsClosed)
         {
-            LogError($"学习通页面处理失败，当前任务已停止：{exception}");
+            await LogErrorWithPageAsync($"学习通页面处理失败，当前任务已停止：{exception}", exception, cancellationToken);
             return false;
         }
         finally { chapter?.Dispose(); }
@@ -120,6 +124,7 @@ public sealed class XxtRunner
                     continue;
 
                 LogInfo("播放视频中...");
+                await _overlayInterceptor.TryDismissVisibleOverlaysAsync(_page, cancellationToken);
                 await video.InitializeAsync(cancellationToken);
                 await video.PlayAsync(cancellationToken);
 
@@ -131,10 +136,12 @@ public sealed class XxtRunner
                         : "操控视频进度失败，正常播放视频");
                 }
 
-                if (!await video.WaitForEndAsync(cancellationToken: cancellationToken))
+                if (!await video.WaitForEndAsync(
+                        cancellationToken: cancellationToken,
+                        handlePopups: () => _overlayInterceptor.TryDismissVisibleOverlaysAsync(_page, cancellationToken)))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    LogError("视频结束检测超时，已停止以避免跳过未完成视频");
+                    await LogErrorWithPageAsync("视频结束检测超时，已停止以避免跳过未完成视频", cancellationToken: cancellationToken);
                     return false;
                 }
 
@@ -150,7 +157,7 @@ public sealed class XxtRunner
                 !_page.IsClosed)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                LogError($"视频处理失败，已停止以避免跳过未完成视频：{exception}");
+                await LogErrorWithPageAsync($"视频处理失败，已停止以避免跳过未完成视频：{exception}", exception, cancellationToken);
                 return false;
             }
         }
@@ -174,6 +181,7 @@ public sealed class XxtRunner
                     continue;
 
                 LogInfo("完成文档中...");
+                await _overlayInterceptor.TryDismissVisibleOverlaysAsync(_page, cancellationToken);
                 await document.ScrollToEndAsync(cancellationToken);
                 LogInfo(document.IsCompleted ? "完成文档" : "文档已浏览（无任务点标记）");
             }
@@ -184,7 +192,7 @@ public sealed class XxtRunner
             catch (Exception exception) when (exception is PlaywrightException or TimeoutException && !_page.IsClosed)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                LogError($"文档处理失败，已跳过当前任务点：{exception}");
+                await LogErrorWithPageAsync($"文档处理失败，已跳过当前任务点：{exception}", exception, cancellationToken);
             }
         }
     }
@@ -288,7 +296,7 @@ public sealed class XxtRunner
                     exception is PlaywrightException or TimeoutException && !_page.IsClosed)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    LogError($"章节测试控件处理失败，已停止以避免跳过测试：{exception}");
+                    await LogErrorWithPageAsync($"章节测试控件处理失败，已停止以避免跳过测试：{exception}", exception, cancellationToken);
                     return false;
                 }
             }
@@ -322,7 +330,7 @@ public sealed class XxtRunner
             cancellationToken.ThrowIfCancellationRequested();
             var number = Regex.Match(question.Number, @"^\s*(?:第\s*)?(\d+)");
             var questionNumber = number.Success ? number.Groups[1].Value : questionIndex.ToString();
-            LogError($"第 {questionNumber} 题截图失败，任务已停止：{exception}");
+            await LogErrorWithPageAsync($"第 {questionNumber} 题截图失败，任务已停止：{exception}", exception, cancellationToken);
             return false;
         }
 
@@ -438,7 +446,7 @@ public sealed class XxtRunner
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException && !_page.IsClosed)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            LogError($"第 {questionIndex} 题随机答题{(prepare ? "填写" : "提交前复核")}失败，已停止提交：{exception}");
+            await LogErrorWithPageAsync($"第 {questionIndex} 题随机答题{(prepare ? "填写" : "提交前复核")}失败，已停止提交：{exception}", exception, cancellationToken);
             return false;
         }
     }
@@ -462,5 +470,19 @@ public sealed class XxtRunner
 
     private void LogError(string message) =>
         _logService.AddLog(LogLevel.Error, LogSource, message);
+
+    private Task<ErrorDiagnosticResult> LogErrorWithPageAsync(
+        string message,
+        Exception? exception = null,
+        CancellationToken cancellationToken = default) =>
+        PageErrorDiagnostics.ReportErrorAsync(
+            _page,
+            _settings,
+            _logService,
+            LogSource,
+            message,
+            exception,
+            LearningPlatformCatalog.XueXiTong,
+            cancellationToken);
 
 }

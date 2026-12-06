@@ -1,38 +1,242 @@
-<suki:SukiWindow xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-  xmlns:vm="using:Siua.ViewModels" xmlns:co="using:Siua.Common" xmlns:suki="clr-namespace:SukiUI.Controls;assembly=SukiUI"
-  xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
-  x:Class="Siua.Views.MainView" x:DataType="vm:MainViewModel" Width="1280" Height="860" MinWidth="1040" MinHeight="700" Title="Siua · 学习工作区">
-  <suki:SukiWindow.Hosts><suki:SukiToastHost Manager="{Binding ToastManager}"/><suki:SukiDialogHost Manager="{Binding DialogManager}"/></suki:SukiWindow.Hosts>
-  <Grid ColumnDefinitions="196,*" Background="{DynamicResource WebCanvas}">
-    <Border Background="{DynamicResource WebSurface}" BorderBrush="{DynamicResource WebBorder}" BorderThickness="0,0,1,0" Padding="16,22,16,16">
-      <Grid RowDefinitions="Auto,Auto,*,Auto">
-        <StackPanel Orientation="Horizontal" Spacing="10" Margin="8,0,0,30">
-          <Border Background="{DynamicResource WebAccent}" CornerRadius="8" Width="34" Height="34"><TextBlock Text="S" FontSize="24" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-          <StackPanel Spacing="1"><TextBlock Text="Siua" FontSize="21" FontWeight="Bold" Foreground="{DynamicResource WebText}"/><TextBlock Text="学习工作区" Classes="web-muted" FontSize="10"/></StackPanel>
-        </StackPanel>
-        <TextBlock Grid.Row="1" Text="工作空间" Classes="web-label" Margin="12,0,0,8" FontSize="10"/>
-        <ListBox Grid.Row="2" Classes="web-nav" ItemsSource="{Binding Navigation}" SelectedItem="{Binding SelectedNavigation}" VerticalAlignment="Top">
-          <ListBox.ItemTemplate><DataTemplate x:DataType="co:NavigationEntry"><StackPanel Orientation="Horizontal" Spacing="11"><icons:MaterialIcon Kind="{Binding Icon}" Width="18" Height="18"/><TextBlock Text="{Binding Title}" VerticalAlignment="Center"/></StackPanel></DataTemplate></ListBox.ItemTemplate>
-        </ListBox>
-        <StackPanel Grid.Row="3" Spacing="12">
-          <Border Height="1" Background="{DynamicResource WebBorder}"/>
-          <StackPanel Orientation="Horizontal" Spacing="5">
-            <Button Classes="web subtle" Padding="9" Command="{Binding OpenUrlCommand}" CommandParameter="https://github.com/zxiyx/Siua" ToolTip.Tip="GitHub"><icons:MaterialIcon Kind="Github" Width="18" Height="18"/></Button>
-            <Button Classes="web subtle" Padding="9" Command="{Binding OpenUrlCommand}" CommandParameter="https://forum.qifan.net/" ToolTip.Tip="启帆社区"><icons:MaterialIcon Kind="ForumOutline" Width="18" Height="18"/></Button>
-            <Button Classes="web subtle" Padding="9" Command="{Binding OpenUrlCommand}" CommandParameter="mailto:xiaoqiu@foxmail.com?subject=Help" ToolTip.Tip="联系作者"><icons:MaterialIcon Kind="EmailOutline" Width="18" Height="18"/></Button>
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Siua.ViewModels"
+        xmlns:co="using:Siua.Common"
+        xmlns:ctrl="using:Siua.Controls"
+        xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+        x:Class="Siua.Views.MainView"
+        x:DataType="vm:MainViewModel"
+        Icon="avares://Siua/Assets/siua.ico"
+        Title="Siua"
+        Width="1240"
+        Height="820"
+        MinWidth="1020"
+        MinHeight="680"
+        WindowDecorations="BorderOnly"
+        Background="{DynamicResource TuiBg}">
+  <Grid>
+    <Grid ColumnDefinitions="206,*">
+    <!-- Left Sunken Sidebar -->
+    <Border Grid.Column="0"
+            Background="{DynamicResource TuiSunken}"
+            BorderBrush="{DynamicResource TuiLine}"
+            BorderThickness="0,0,1,0">
+      <Grid RowDefinitions="Auto,*,Auto">
+        <!-- Draggable Brand Header -->
+        <Border Grid.Row="0"
+                Background="Transparent"
+                Padding="16,16,14,14"
+                PointerPressed="TitleBar_PointerPressed">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9">
+            <ctrl:SiuaLogo Width="22" Height="22" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="Siua" FontSize="14" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TuiText}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="2" Text="{Binding SiuaVersion}" Classes="muted"
+                       FontSize="11" VerticalAlignment="Center"/>
+          </Grid>
+        </Border>
+
+        <!-- Clean Navigation Stack -->
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="10,4,10,12" Spacing="3">
+            <ItemsControl ItemsSource="{Binding PrimaryNavigation}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="co:NavigationEntry">
+                  <Button Classes="tui-nav"
+                          Classes.active="{Binding IsSelected}"
+                          x:CompileBindings="False"
+                          Command="{Binding $parent[Window].DataContext.SelectNavigationCommand}"
+                          CommandParameter="{Binding}">
+                    <StackPanel Orientation="Horizontal" Spacing="9">
+                      <icons:MaterialIcon Kind="{Binding Icon}" Width="16" Height="16" VerticalAlignment="Center"/>
+                      <TextBlock Text="{Binding Title}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Border Height="10" Background="Transparent"/>
+
+            <ItemsControl ItemsSource="{Binding ConfigNavigation}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="co:NavigationEntry">
+                  <Button Classes="tui-nav"
+                          Classes.active="{Binding IsSelected}"
+                          x:CompileBindings="False"
+                          Command="{Binding $parent[Window].DataContext.SelectNavigationCommand}"
+                          CommandParameter="{Binding}">
+                    <StackPanel Orientation="Horizontal" Spacing="9">
+                      <icons:MaterialIcon Kind="{Binding Icon}" Width="16" Height="16" VerticalAlignment="Center"/>
+                      <TextBlock Text="{Binding Title}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
           </StackPanel>
-          <TextBlock Text="{Binding SiuaVersion}" Classes="web-muted" FontSize="10" Margin="10,0"/>
+        </ScrollViewer>
+
+        <!-- Pinned Sidebar Footer -->
+        <StackPanel Grid.Row="2" Margin="10,0,10,12" Spacing="6">
+          <Border Classes="tui-divider" Margin="2,0,2,4"/>
+          <Button Classes="tui-nav"
+                  Classes.active="{Binding AboutNavigation.IsSelected}"
+                  Command="{Binding SelectNavigationCommand}"
+                  CommandParameter="{Binding AboutNavigation}">
+            <StackPanel Orientation="Horizontal" Spacing="9">
+              <icons:MaterialIcon Kind="{Binding AboutNavigation.Icon}" Width="16" Height="16" VerticalAlignment="Center"/>
+              <TextBlock Text="{Binding AboutNavigation.Title}" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+
+          <Grid ColumnDefinitions="*,Auto" Margin="2,2,2,0">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+              <Button Classes="tui-btn ghost square"
+                      Command="{Binding OpenUrlCommand}"
+                      CommandParameter="https://github.com/zxiyx/Siua"
+                      ToolTip.Tip="GitHub">
+                <icons:MaterialIcon Kind="Github" Width="15" Height="15"/>
+              </Button>
+            </StackPanel>
+
+            <Button Grid.Column="1"
+                    Classes="tui-btn ghost square"
+                    Command="{Binding ToggleThemeCommand}"
+                    ToolTip.Tip="{Binding ThemeToggleTooltip}">
+              <icons:MaterialIcon Kind="{Binding ThemeToggleIcon}" Width="15" Height="15"/>
+            </Button>
+          </Grid>
         </StackPanel>
       </Grid>
     </Border>
-    <Grid Grid.Column="1" RowDefinitions="52,*">
-      <Border Background="{DynamicResource WebSurface}" BorderBrush="{DynamicResource WebBorder}" BorderThickness="0,0,0,1" Padding="28,0">
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center"><TextBlock Text="工作空间" Classes="web-muted"/><TextBlock Text="/" Classes="web-muted"/><TextBlock Text="{Binding SelectedNavigation.Title}" FontSize="12"/></StackPanel>
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center"><Ellipse Fill="{DynamicResource WebSuccess}" Width="6" Height="6"/><TextBlock Text="本地工作区" Classes="web-muted"/></StackPanel>
-        </Grid>
+
+    <!-- Right Main Workspace Canvas -->
+    <Grid Grid.Column="1" RowDefinitions="36,*" Background="{DynamicResource TuiBg}">
+      <!-- Quiet Borderless Title Bar with Caption Buttons -->
+      <Border Grid.Row="0"
+              Background="Transparent"
+              PointerPressed="TitleBar_PointerPressed">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+          <Button Classes="caption-btn" Click="MinimizeButton_Click" ToolTip.Tip="最小化">
+            <icons:MaterialIcon Kind="WindowMinimize" Width="14" Height="14"/>
+          </Button>
+          <Button Classes="caption-btn" Click="MaximizeButton_Click" ToolTip.Tip="最大化 / 还原">
+            <icons:MaterialIcon x:Name="MaximizeIcon" Kind="WindowMaximize" Width="13" Height="13"/>
+          </Button>
+          <Button Classes="caption-btn close" Click="CloseButton_Click" ToolTip.Tip="关闭">
+            <icons:MaterialIcon Kind="WindowClose" Width="14" Height="14"/>
+          </Button>
+        </StackPanel>
       </Border>
-      <ContentControl Grid.Row="1" Content="{Binding ActivePage}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+
+      <!-- Page Content Directly on Canvas -->
+      <ContentControl Grid.Row="1"
+                      Content="{Binding ActivePage}"
+                      HorizontalContentAlignment="Stretch"
+                      VerticalContentAlignment="Stretch"/>
+    </Grid>
+    </Grid>
+
+    <!-- GitHub Release Update Modal Dialog (Travelto UI .tui-dialog) -->
+    <Grid IsVisible="{Binding IsUpdateDialogOpen}"
+          Background="#59000000">
+      <Border Classes="tui-dialog"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Margin="16">
+        <StackPanel Spacing="16">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <Border Background="{DynamicResource TuiAccentSoft}"
+                    CornerRadius="10"
+                    Width="38"
+                    Height="38"
+                    VerticalAlignment="Center">
+              <icons:MaterialIcon Kind="Update"
+                                  Width="19"
+                                  Height="19"
+                                  Foreground="{DynamicResource TuiAccent}"/>
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+              <TextBlock Text="{Binding UpdateDialogTitle}"
+                         FontSize="17"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource TuiText}"/>
+              <TextBlock Text="检测到 GitHub Releases 已发布新版本"
+                         FontSize="12.5"
+                         Foreground="{DynamicResource TuiSubtle}"/>
+            </StackPanel>
+          </Grid>
+
+          <Border Classes="tui-card" Padding="14,12">
+            <Grid ColumnDefinitions="*,Auto,*" VerticalAlignment="Center">
+              <StackPanel Spacing="3">
+                <TextBlock Text="当前版本"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource TuiSubtle}"/>
+                <TextBlock Text="{Binding UpdateCurrentVersion}"
+                           FontSize="15"
+                           FontWeight="Medium"
+                           Foreground="{DynamicResource TuiText}"/>
+              </StackPanel>
+
+              <icons:MaterialIcon Grid.Column="1"
+                                  Kind="ArrowRight"
+                                  Width="16"
+                                  Height="16"
+                                  Foreground="{DynamicResource TuiSubtle}"
+                                  VerticalAlignment="Center"
+                                  Margin="14,0"/>
+
+              <StackPanel Grid.Column="2" Spacing="3">
+                <TextBlock Text="最新版本"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource TuiSubtle}"/>
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding UpdateLatestVersion}"
+                             FontSize="15"
+                             FontWeight="SemiBold"
+                             Foreground="{DynamicResource TuiAccent}"/>
+                  <Border Classes="tui-badge"
+                          Background="{DynamicResource TuiAccentSoft}"
+                          Padding="6,2"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="NEW"
+                               FontSize="10"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TuiAccent}"/>
+                  </Border>
+                </StackPanel>
+              </StackPanel>
+            </Grid>
+          </Border>
+
+          <TextBlock IsVisible="{Binding HasUpdateSummary}"
+                     Text="{Binding UpdateSummary}"
+                     FontSize="12.5"
+                     LineHeight="19"
+                     Foreground="{DynamicResource TuiSubtle}"
+                     TextWrapping="Wrap"
+                     MaxLines="4"
+                     TextTrimming="CharacterEllipsis"/>
+
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="10"
+                      Margin="0,4,0,0">
+            <Button Classes="tui-btn outline"
+                    Content="取消"
+                    Command="{Binding CancelUpdateCommand}"
+                    IsCancel="True"
+                    Padding="18,8"/>
+            <Button Classes="tui-btn primary"
+                    Content="前往更新"
+                    Command="{Binding ConfirmUpdateCommand}"
+                    IsDefault="True"
+                    Padding="18,8"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
     </Grid>
   </Grid>
-</suki:SukiWindow>
+</Window>

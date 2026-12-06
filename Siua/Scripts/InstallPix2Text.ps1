@@ -13,9 +13,14 @@ uv/Python 镜像：https://mirrors.ustc.edu.cn/help/github-release.html
 [CmdletBinding()]
 param(
     [string]$InstallDirectory = '',
+    [string]$Pix2TextVersion = '1.1.7',
+    [string]$PyPiIndexUrl = '',
+    [string]$GitHubMirrorUrl = '',
     [ValidateRange(30, 1800)][int]$HttpTimeout = 180,
     [ValidateRange(1, 5)][int]$RetryCount = 2,
     [switch]$Upgrade,
+    [switch]$ForceReinstall,
+    [switch]$IgnoreSystemPath,
     [switch]$NoUserPath,
     [switch]$NoPause
 )
@@ -31,7 +36,8 @@ $exitCode = 0
 # CnSTD 1.2.8 依赖 resolve_model_key；RapidOCR 3.10 的接口已变化。
 # 必须作为直接安装要求传给 uv，才能修复已安装但不兼容的 RapidOCR。
 # 这四项同时固定，避免只锁定 RapidOCR 却安装到新的 CnSTD/CnOCR。
-$coreRequirements = @('pix2text[serve]==1.1.7', 'cnstd==1.2.8', 'cnocr[ort-cpu]==2.3.3', 'rapidocr==3.9.2')
+$targetPix2TextVersion = if ([string]::IsNullOrWhiteSpace($Pix2TextVersion)) { '1.1.7' } else { $Pix2TextVersion.Trim().TrimStart('v', 'V') }
+$coreRequirements = @("pix2text[serve]==$targetPix2TextVersion", 'cnstd==1.2.8', 'cnocr[ort-cpu]==2.3.3', 'rapidocr==3.9.2')
 $corePackages = @('pix2text', 'cnstd', 'cnocr', 'rapidocr')
 # 与本组 Pix2Text 实测使用的模型推理接口一致，避免首次安装/Upgrade 拉入新的大版本。
 $inferenceRequirements = @('transformers==4.57.6', 'optimum[onnxruntime]==2.1.0', 'optimum-onnx==0.1.0')
@@ -186,8 +192,10 @@ function Get-Pix2TextInstallArguments {
 function Find-UvExecutable {
     param([string]$LocalUvDirectory)
     $candidates = @((Join-Path $LocalUvDirectory 'uv.exe'))
-    $command = Get-Command uv.exe -CommandType Application -ErrorAction SilentlyContinue
-    if ($null -ne $command) { $candidates += $command.Source }
+    if (-not $IgnoreSystemPath) {
+        $command = Get-Command uv.exe -CommandType Application -ErrorAction SilentlyContinue
+        if ($null -ne $command) { $candidates += $command.Source }
+    }
     foreach ($candidate in $candidates) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) {
             try {
@@ -259,8 +267,18 @@ try {
     $pix2TextExecutable = Join-Path $runtimeDirectory 'Scripts\p2t.exe'
     $currentVersion = Get-PythonVersion $pythonExecutable
     $alreadyInstalled = $false
-    if ($currentVersion -eq '3.11' -and -not $Upgrade) {
+    if ($currentVersion -eq '3.11' -and -not $Upgrade -and -not $ForceReinstall) {
         $alreadyInstalled = Test-Pix2Text $pythonExecutable $pix2TextExecutable
+        if ($alreadyInstalled) {
+            try {
+                $installedVersion = (& $pythonExecutable -I -c "from importlib.metadata import version; print(version('pix2text'))" 2>$null | Select-Object -Last 1)
+                if (-not [string]::IsNullOrWhiteSpace($installedVersion) -and $installedVersion.Trim() -ne $targetPix2TextVersion) {
+                    Write-Step "检测到已安装 Pix2Text $($installedVersion.Trim())，将切换为 v$targetPix2TextVersion..."
+                    $alreadyInstalled = $false
+                }
+            }
+            catch { }
+        }
     }
     if ($alreadyInstalled) {
         Write-Step '已安装 Pix2Text，且服务依赖验证通过。无需重复下载；如需更新请使用 -Upgrade。'
@@ -291,7 +309,12 @@ try {
                 throw "现有 Pix2TextRuntime 不是可运行的 Python 3.11 环境。请退出 Siua，将该目录改名备份后重试：$runtimeDirectory"
             }
             $pythonReady = $false
-            foreach ($mirror in @('https://mirrors.ustc.edu.cn/github-release/astral-sh/python-build-standalone/', 'https://github.com/astral-sh/python-build-standalone/releases/download/')) {
+            $pythonMirrors = @('https://mirrors.ustc.edu.cn/github-release/astral-sh/python-build-standalone/', 'https://github.com/astral-sh/python-build-standalone/releases/download/')
+            if (-not [string]::IsNullOrWhiteSpace($GitHubMirrorUrl)) {
+                $customMirrorBase = $GitHubMirrorUrl.Trim().TrimEnd('/')
+                $pythonMirrors = @("$customMirrorBase/https://github.com/astral-sh/python-build-standalone/releases/download/") + $pythonMirrors
+            }
+            foreach ($mirror in $pythonMirrors) {
                 try {
                     Set-InstallerEnvironment 'UV_PYTHON_INSTALL_MIRROR' $mirror
                     Invoke-WithRetry "下载 Python 3.11：$mirror" {
@@ -308,7 +331,11 @@ try {
         if ((Get-PythonVersion $pythonExecutable) -ne '3.11') { throw 'Python 3.11 环境验证失败。' }
 
         $installed = $false
-        foreach ($index in @('https://pypi.tuna.tsinghua.edu.cn/simple', 'https://mirrors.ustc.edu.cn/pypi/simple', 'https://pypi.org/simple')) {
+        $pypiIndexes = @('https://pypi.tuna.tsinghua.edu.cn/simple', 'https://mirrors.ustc.edu.cn/pypi/simple', 'https://pypi.org/simple')
+        if (-not [string]::IsNullOrWhiteSpace($PyPiIndexUrl)) {
+            $pypiIndexes = @($PyPiIndexUrl.Trim()) + $pypiIndexes
+        }
+        foreach ($index in $pypiIndexes) {
             try {
                 Invoke-WithRetry "安装 Pix2Text，使用源：$index" {
                     $installArguments = Get-Pix2TextInstallArguments $pythonExecutable $index $repairExisting ([bool]$Upgrade)

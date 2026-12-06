@@ -8,6 +8,8 @@ namespace Siua.Common;
 internal sealed class SettingsSnapshot
 {
     public string CurrentPlatform { get; set; } = "学习通";
+    public string ThemeMode { get; set; } = "Light";
+    public string AccentColor { get; set; } = "neutral";
     public bool MultiCourseMode { get; set; }
     public int MaxConcurrentCourses { get; set; } = 2;
     public string Pix2TextExecutablePath { get; set; } = Path.Combine("Pix2TextRuntime", "Scripts", "p2t.exe");
@@ -24,6 +26,19 @@ internal sealed class SettingsSnapshot
     public bool RegionScreenshot { get; set; }
     public bool AutoTest { get; set; }
     public bool RandomTest { get; set; }
+    public bool UseChinaMirrorAcceleration { get; set; } = true;
+    public string ProxyUrl { get; set; } = string.Empty;
+    public string ProxyPort { get; set; } = string.Empty;
+    public string ProxyUsername { get; set; } = string.Empty;
+    public string ProxyPassword { get; set; } = string.Empty;
+    public string GitHubMirrorUrl { get; set; } = string.Empty;
+    public string PyPiMirrorUrl { get; set; } = string.Empty;
+    public string HuggingFaceMirrorUrl { get; set; } = string.Empty;
+    public bool IgnoreSystemPath { get; set; }
+    public bool EnableOverlayInterceptor { get; set; } = true;
+    public bool AutoLearnOverlayOnError { get; set; } = true;
+    public bool SaveErrorHtml { get; set; } = true;
+    public OverlayRule[] OverlayRules { get; set; } = [];
     public Dictionary<string, string[]> CoursesByPlatform { get; set; } = [];
     public LoginAccount[] Accounts { get; set; } = [];
     public Dictionary<string, LoginPreferences> LoginByPlatform { get; set; } = [];

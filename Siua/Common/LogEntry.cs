@@ -18,6 +18,18 @@ public sealed class LogEntry
     public string Message { get; init; } = string.Empty;
     public string? TaskLabel { get; init; }
     public string DisplayMessage => TaskLabel is null ? Message : $"[{TaskLabel}] {Message}";
+    public string DatePrefix => $"[{Time:yyyy-MM-dd}][{Time:HH:mm:ss}]";
+    public string ConsoleLevelTag => Level switch
+    {
+        LogLevel.Info => "[INFO]",
+        LogLevel.Error => "[ERROR]",
+        LogLevel.Browser => "[BROWSER]",
+        _ => $"[{Level.ToString().ToUpperInvariant()}]"
+    };
+    public string SourceTag => TaskLabel is null ? $"[{Source}]" : $"[{Source}::{TaskLabel}]";
+    public bool IsInfo => Level == LogLevel.Info;
+    public bool IsError => Level == LogLevel.Error;
+    public bool IsBrowser => Level == LogLevel.Browser;
 
     public string LevelText => Level switch
     {

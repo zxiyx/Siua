@@ -7,9 +7,16 @@ namespace Siua.Services;
 public class PageNavigationService
 {
     public event Action<Type>? NavigationRequested;
+    public event Action<string>? KeyNavigationRequested;
 
     public void RequestNavigation<T>() where T : PageBase
     {
         NavigationRequested?.Invoke(typeof(T));
+    }
+
+    public void RequestNavigation(string key)
+    {
+        if (!string.IsNullOrWhiteSpace(key))
+            KeyNavigationRequested?.Invoke(key);
     }
 }

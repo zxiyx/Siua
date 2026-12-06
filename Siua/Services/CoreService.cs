@@ -2,13 +2,13 @@ using System;
 using System.IO;
 using System.Runtime.Versioning;
 using System.Security;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Playwright;
 using Microsoft.Win32;
 using Siua.Common;
 using Siua.Interfaces;
+using Siua.Core;
 using Siua.Core.Xxt;
 using Siua.Core.Zhs;
 
@@ -17,10 +17,6 @@ namespace Siua.Services;
 /// <summary>协调浏览器生命周期与各学习平台任务。</summary>
 public sealed class CoreService : ICoreService
 {
-    private const string PassportUrlFragment = "passport";
-    private static readonly Regex XxtAuthenticatedUrlPattern = new(
-        @"^https?://mooc1(?:-[a-z0-9]+)?\.(?:chaoxing|xuexitong)\.com(?::\d+)?(?:/|$)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly string[] BrowserArguments =
     [
         "--disable-blink-features=AutomationControlled",
@@ -113,6 +109,10 @@ public sealed class CoreService : ICoreService
                 await loginGate.WaitAsync(startupToken);
                 loginGateEntered = true;
             }
+            else if (loginAccount is { RememberLogin: false })
+            {
+                _logService.AddLog("当前账号未开启「记住登录状态」，本次不保存 Cookies；如需免重复登录请在「账号管理」中开启");
+            }
             _playwright = await Playwright.CreateAsync();
             startupToken.ThrowIfCancellationRequested();
             var browserType = _playwright.Chromium;
@@ -160,22 +160,13 @@ public sealed class CoreService : ICoreService
             }
             else
             {
-                await _page.GotoAsync(validatedCourseUrl, new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-
-                if (IsLoginPage(_page.Url))
-                {
-                    if (loginAccount is not null)
-                    {
-                        await SubmitSavedLoginAsync(_page, platform, loginAccount, GetSessionToken());
-                    }
-                    else _logService.AddLog("检测到登录界面，请先登录");
-                    _logService.AddLog("等待登录中...");
-                    await _page.WaitForURLAsync(GetAuthenticatedUrlRegex(), new PageWaitForURLOptions
-                    {
-                        Timeout = 300_000,
-                        WaitUntil = WaitUntilState.DOMContentLoaded
-                    }).WaitAsync(GetSessionToken());
-                }
+                await XxtLoginNavigator.OpenCourseAsync(
+                    _page,
+                    validatedCourseUrl,
+                    message => _logService.AddLog(message),
+                    GetSessionToken(),
+                    submitLogin: loginAccount is null ? null :
+                        (page, token) => SubmitSavedLoginAsync(page, platform, loginAccount, token));
             }
 
             if (!IsSessionActive || IsLoginPage(_page.Url))
@@ -198,13 +189,15 @@ public sealed class CoreService : ICoreService
         }
         catch (Exception exception) when (!IsSessionActive || exception is PlaywrightException)
         {
-            _logService.AddLog(LogLevel.Error, "Browser", $"浏览器启动失败：{exception}");
+            await PageErrorDiagnostics.ReportErrorAsync(
+                _page, _settings, _logService, "Browser", $"浏览器启动失败：{exception}", exception, platform);
             HandleSessionEnded("浏览器已关闭或连接中断，任务已终止");
             return false;
         }
         catch (Exception exception)
         {
-            _logService.AddLog(LogLevel.Error, "Browser", $"浏览器启动失败：{exception}");
+            await PageErrorDiagnostics.ReportErrorAsync(
+                _page, _settings, _logService, "Browser", $"浏览器启动失败：{exception}", exception, platform);
             DisposeBrowserResources();
             return false;
         }
@@ -246,7 +239,7 @@ public sealed class CoreService : ICoreService
         if (platform == LearningPlatformCatalog.ZhiHuiShu)
             await ZhsLoginService.SubmitOnceAsync(page, account.Username, password, _logService, cancellationToken);
         else if (platform == LearningPlatformCatalog.XueXiTong)
-            await XxtLoginService.SubmitOnceAsync(page, account.Username, password, _logService, cancellationToken);
+            await XxtLoginService.SubmitOnceAsync(page, account.Username, password, _logService, cancellationToken, account.RememberLogin);
     }
 
     public async Task<bool> ParsePage()
@@ -299,10 +292,14 @@ public sealed class CoreService : ICoreService
         }
         catch (Exception exception)
         {
-            _logService.AddLog(
-                LogLevel.Error,
+            await PageErrorDiagnostics.ReportErrorAsync(
+                page,
+                _settings,
+                _logService,
                 "Zhs",
-                $"处理智慧树课程失败：{exception}");
+                $"处理智慧树课程失败：{exception}",
+                exception,
+                LearningPlatformCatalog.ZhiHuiShu);
         }
         finally
         {
@@ -344,10 +341,14 @@ public sealed class CoreService : ICoreService
         }
         catch (Exception exception)
         {
-            _logService.AddLog(
-                LogLevel.Error,
+            await PageErrorDiagnostics.ReportErrorAsync(
+                page,
+                _settings,
+                _logService,
                 "Xxt",
-                $"处理学习通课程页面失败：{exception}");
+                $"处理学习通课程页面失败：{exception}",
+                exception,
+                LearningPlatformCatalog.XueXiTong);
             return false;
         }
     }
@@ -529,9 +530,15 @@ public sealed class CoreService : ICoreService
                 {
                     Timeout = 30_000
                 });
-                _logService.AddLog(IsLoginPage(page.Url)
-                    ? "需要手动重新登录"
-                    : "登录态已恢复，继续刷课");
+                if (IsLoginPage(page.Url))
+                {
+                    _logService.AddLog("需要手动重新登录");
+                }
+                else
+                {
+                    await SaveLoginStateAsync();
+                    _logService.AddLog("登录态已恢复，继续刷课");
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -555,20 +562,10 @@ public sealed class CoreService : ICoreService
         return _activePlatform switch
         {
             LearningPlatformCatalog.XueXiTong =>
-                url.Contains(PassportUrlFragment, StringComparison.OrdinalIgnoreCase),
+                XxtLoginNavigator.IsAuthenticationPage(url),
             LearningPlatformCatalog.ZhiHuiShu =>
                 ZhsLoginNavigator.IsAuthenticationPage(url),
             _ => false
-        };
-    }
-
-    private Regex GetAuthenticatedUrlRegex()
-    {
-        return _activePlatform switch
-        {
-            LearningPlatformCatalog.XueXiTong => XxtAuthenticatedUrlPattern,
-            //LearningPlatformCatalog.XueXiTong => "**/{mooc1,mooc2-ans}.chaoxing.com/**",
-            _ => throw new InvalidOperationException("当前任务没有有效的平台适配器。")
         };
     }
 
@@ -578,8 +575,7 @@ public sealed class CoreService : ICoreService
             return ZhsLoginNavigator.IsAuthenticationPage(url) || ZhsLoginNavigator.IsPersonalCoursePage(url);
         return IsLoginPage(url) ||
                (string.Equals(_activePlatform, LearningPlatformCatalog.XueXiTong, StringComparison.Ordinal) &&
-                (string.Equals(url, "https://i.chaoxing.com/base", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(url, "https://i.xuexitong.com/base", StringComparison.OrdinalIgnoreCase)));
+                XxtLoginNavigator.IsPersonalHomePage(url));
     }
 
     private string? GetDefaultBrowserPath()

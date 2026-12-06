@@ -18,13 +18,21 @@ public sealed class ZhsPageResolver
 
     private readonly IPage _page;
     private readonly Action<string>? _log;
+    private readonly OverlayInterceptor? _overlayInterceptor;
+    private readonly GlobalSettings? _settings;
     private ILocator? _mainContainer;
     public bool IsStudyVideo { get; private set; }
 
-    public ZhsPageResolver(IPage page, Action<string>? log = null)
+    public ZhsPageResolver(
+        IPage page,
+        Action<string>? log = null,
+        OverlayInterceptor? overlayInterceptor = null,
+        GlobalSettings? settings = null)
     {
         _page = page;
         _log = log;
+        _overlayInterceptor = overlayInterceptor;
+        _settings = settings;
     }
 
     public async Task<bool> WaitLoadingAsync(CancellationToken cancellationToken = default)
@@ -44,7 +52,8 @@ public sealed class ZhsPageResolver
             });
             _mainContainer = IsStudyVideo ? _page.Locator("body") : mainContainer;
             if (IsStudyVideo)
-                await new ZhsStudyVideoPage(_page, _log).CloseStudyPopupsAsync(cancellationToken);
+                await new ZhsStudyVideoPage(_page, _log, overlayInterceptor: _overlayInterceptor, settings: _settings)
+                    .CloseStudyPopupsAsync(cancellationToken);
             return true;
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)

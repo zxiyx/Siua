@@ -1,36 +1,180 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:Siua.ViewModels"
- x:Class="Siua.Views.Pages.SettingsView" x:DataType="vm:SettingsViewModel">
- <Grid>
-  <ScrollViewer IsVisible="{Binding IsOverview}" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="28,24" Spacing="24">
-   <StackPanel Spacing="6"><TextBlock Text="偏好设置" Classes="web-title"/><TextBlock Text="配置浏览器、文字识别与答题偏好。修改会自动保存。" Classes="web-muted"/></StackPanel>
-   <Border Classes="panel"><Grid ColumnDefinitions="210,*" ColumnSpacing="40">
-    <StackPanel Spacing="8"><TextBlock Text="浏览器" Classes="web-section"/><TextBlock Text="登录平台和执行课程任务时使用的浏览器。" Classes="web-muted"/></StackPanel>
-    <StackPanel Grid.Column="1" Spacing="18">
-     <Grid ColumnDefinitions="*,180"><TextBlock Text="自动化浏览器" VerticalAlignment="Center"/><ComboBox Grid.Column="1" ItemsSource="{Binding Browsers}" SelectedItem="{Binding CurrentBrowser}" HorizontalAlignment="Stretch"/></Grid>
-     <Border Height="1" Background="{DynamicResource WebBorder}"/>
-     <Grid ColumnDefinitions="*,Auto"><TextBlock Text="当前平台" Classes="web-muted" VerticalAlignment="Center"/><TextBlock Grid.Column="1" Text="{Binding Settings.CurrentPlatform}" Foreground="{DynamicResource WebAccent}"/></Grid>
-     <StackPanel Orientation="Horizontal" Spacing="10"><Button Classes="web" Content="管理课程" Command="{Binding ShowCourseListCommand}"/><Button Classes="web" Content="管理账号" Command="{Binding ShowAccountListCommand}"/></StackPanel>
-    </StackPanel>
-   </Grid></Border>
-   <Border Classes="panel"><Grid ColumnDefinitions="210,*" ColumnSpacing="40">
-    <StackPanel Spacing="8"><TextBlock Text="文字识别" Classes="web-section"/><TextBlock Text="Pix2Text 本地服务的监听与连接设置。" Classes="web-muted"/></StackPanel>
-    <StackPanel Grid.Column="1" Spacing="18">
-     <Grid ColumnDefinitions="*,140" ColumnSpacing="18"><StackPanel Spacing="7"><TextBlock Text="监听地址" Classes="web-label"/><TextBox Text="{Binding Settings.Pix2TextHost}" PlaceholderText="127.0.0.1"/></StackPanel><StackPanel Grid.Column="1" Spacing="7"><TextBlock Text="监听端口" Classes="web-label"/><TextBox Text="{Binding Settings.Pix2TextPort}" PlaceholderText="8503"/></StackPanel></Grid>
-     <TextBlock Text="{Binding Pix2TextEndpointDescription}" Classes="web-muted"/>
-     <TextBlock Text="支持 IPv4 与 IPv6。安装、启动和停止服务位于工作台的「执行策略」页签。" Classes="web-muted"/>
-    </StackPanel>
-   </Grid></Border>
-   <Border Classes="panel"><Grid ColumnDefinitions="210,*" ColumnSpacing="40">
-    <StackPanel Spacing="8"><TextBlock Text="答题偏好" Classes="web-section"/><TextBlock Text="调整 AI 请求间隔与题目截图方式。" Classes="web-muted"/></StackPanel>
-    <StackPanel Grid.Column="1" Spacing="18">
-     <Grid ColumnDefinitions="*,150"><StackPanel Spacing="5"><TextBlock Text="请求间隔"/><TextBlock Text="单位 ms，按服务商限制设置" Classes="web-muted"/></StackPanel><TextBox Grid.Column="1" Text="{Binding Settings.AiAnsweringInterval}" TextAlignment="Center"/></Grid>
-     <Border Height="1" Background="{DynamicResource WebBorder}"/>
-     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18"><StackPanel Spacing="5"><TextBlock Text="整份章节测试截图"/><TextBlock Text="开启后一次截图、批量答题；关闭时逐题处理。" Classes="web-muted"/></StackPanel><ToggleButton Grid.Column="1" Classes="Switch" IsChecked="{Binding Settings.RegionScreenshot}" VerticalAlignment="Center"/></Grid>
-     <Border Height="1" Background="{DynamicResource WebBorder}"/>
-     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18"><StackPanel Spacing="5"><TextBlock Text="当前模型" Classes="web-muted"/><TextBlock Text="{Binding Settings.CurrentAi.ModelName, TargetNullValue=尚未配置}"/></StackPanel><Button Grid.Column="1" Classes="web" Content="配置模型" Command="{Binding ShowAiSettingCommand}"/></Grid>
-    </StackPanel>
-   </Grid></Border>
-  </StackPanel></ScrollViewer>
-  <ContentControl IsVisible="{Binding IsSubPageOpen}" Content="{Binding ActiveSubPage}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
- </Grid>
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Siua.ViewModels"
+             xmlns:ctrl="using:Siua.Controls"
+             xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Siua.Views.Pages.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+  <Grid>
+    <!-- Settings Overview -->
+    <ScrollViewer IsVisible="{Binding IsOverview}" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="32,4,32,28" Spacing="16">
+        <ctrl:TuiPageHeader Title="常规设置"
+                            Subtitle="设置界面主题、浏览器与基础参数，修改自动保存"/>
+
+        <!-- Panel 1: Appearance & Theme -->
+        <Border Classes="tui-panel" Padding="0">
+          <StackPanel>
+            <TextBlock Text="主题" Classes="section-title" Margin="20,16,20,12"/>
+            <Border Classes="tui-divider"/>
+
+            <ctrl:TuiSettingRow Margin="20,14" Title="颜色模式" Description="支持浅色、深色以及跟随系统外观">
+              <Border Classes="tui-segments">
+                <StackPanel Orientation="Horizontal" Spacing="2">
+                  <Button Classes="tui-seg"
+                          Classes.active="{Binding IsLightTheme}"
+                          Content="浅色"
+                          Command="{Binding SetThemeModeCommand}"
+                          CommandParameter="Light"/>
+                  <Button Classes="tui-seg"
+                          Classes.active="{Binding IsDarkTheme}"
+                          Content="深色"
+                          Command="{Binding SetThemeModeCommand}"
+                          CommandParameter="Dark"/>
+                  <Button Classes="tui-seg"
+                          Classes.active="{Binding IsSystemTheme}"
+                          Content="跟随系统"
+                          Command="{Binding SetThemeModeCommand}"
+                          CommandParameter="System"/>
+                </StackPanel>
+              </Border>
+            </ctrl:TuiSettingRow>
+
+            <Border Classes="tui-divider"/>
+
+            <ctrl:TuiSettingRow Margin="20,14" Title="强调色" Description="默认跟随主题前景色，也可选用独立强调色">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button Classes="tui-swatch"
+                        Classes.active="{Binding IsAccentNeutral}"
+                        Background="{DynamicResource TuiText}"
+                        Command="{Binding SetAccentColorCommand}"
+                        CommandParameter="neutral"
+                        ToolTip.Tip="中性"/>
+                <Button Classes="tui-swatch"
+                        Classes.active="{Binding IsAccentBlue}"
+                        Background="#3B82F6"
+                        Command="{Binding SetAccentColorCommand}"
+                        CommandParameter="blue"
+                        ToolTip.Tip="蓝色"/>
+                <Button Classes="tui-swatch"
+                        Classes.active="{Binding IsAccentPurple}"
+                        Background="#8B5CF6"
+                        Command="{Binding SetAccentColorCommand}"
+                        CommandParameter="purple"
+                        ToolTip.Tip="紫色"/>
+                <Button Classes="tui-swatch"
+                        Classes.active="{Binding IsAccentGreen}"
+                        Background="#22A35A"
+                        Command="{Binding SetAccentColorCommand}"
+                        CommandParameter="green"
+                        ToolTip.Tip="绿色"/>
+                <Button Classes="tui-swatch"
+                        Classes.active="{Binding IsAccentOrange}"
+                        Background="#F0882A"
+                        Command="{Binding SetAccentColorCommand}"
+                        CommandParameter="orange"
+                        ToolTip.Tip="橙色"/>
+                <Button Classes="tui-swatch"
+                        Classes.active="{Binding IsAccentPink}"
+                        Background="#E5508A"
+                        Command="{Binding SetAccentColorCommand}"
+                        CommandParameter="pink"
+                        ToolTip.Tip="粉色"/>
+                <Button Classes="tui-swatch"
+                        Classes.active="{Binding IsAccentRed}"
+                        Background="#E5484D"
+                        Command="{Binding SetAccentColorCommand}"
+                        CommandParameter="red"
+                        ToolTip.Tip="红色"/>
+              </StackPanel>
+            </ctrl:TuiSettingRow>
+          </StackPanel>
+        </Border>
+
+        <!-- Panel 2: Browser & Service Parameters -->
+        <Border Classes="tui-panel" Padding="0">
+          <StackPanel>
+            <TextBlock Text="运行参数" Classes="section-title" Margin="20,16,20,12"/>
+            <Border Classes="tui-divider"/>
+
+            <ctrl:TuiSettingRow Margin="20,14" Title="浏览器" Description="登录平台和执行课程任务时启动的浏览器内核">
+              <ComboBox Width="180"
+                        ItemsSource="{Binding Browsers}"
+                        SelectedItem="{Binding CurrentBrowser}"/>
+            </ctrl:TuiSettingRow>
+
+            <Border Classes="tui-divider"/>
+
+            <ctrl:TuiSettingRow Margin="20,14"
+                                Title="Pix2Text 地址"
+                                Description="{Binding Pix2TextEndpointDescription}">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBox Width="156" Text="{Binding Settings.Pix2TextHost}" PlaceholderText="127.0.0.1"/>
+                <TextBlock Text=":" Classes="muted" VerticalAlignment="Center"/>
+                <TextBox Width="84" Text="{Binding Settings.Pix2TextPort}" PlaceholderText="8503" TextAlignment="Center"/>
+              </StackPanel>
+            </ctrl:TuiSettingRow>
+
+            <Border Classes="tui-divider"/>
+
+            <ctrl:TuiSettingRow Margin="20,14" Title="AI 请求间隔（ms）" Description="两次 AI 请求之间的延时，按模型服务商速率限制设置">
+              <TextBox Width="110" Text="{Binding Settings.AiAnsweringInterval}" TextAlignment="Center"/>
+            </ctrl:TuiSettingRow>
+          </StackPanel>
+        </Border>
+
+        <!-- Panel 3: Quick Navigation Rows -->
+        <Border Classes="tui-panel" Padding="0">
+          <StackPanel>
+            <TextBlock Text="快捷入口" Classes="section-title" Margin="20,16,20,12"/>
+            <Border Classes="tui-divider"/>
+
+            <Button Classes="tui-row-link" Command="{Binding ShowCourseListCommand}">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="课程管理" FontWeight="SemiBold"/>
+                  <TextBlock Text="{Binding Settings.CurrentPlatform, StringFormat=当前平台：{0}}" Classes="muted" FontSize="12"/>
+                </StackPanel>
+                <icons:MaterialIcon Grid.Column="1" Kind="ChevronRight" Width="17" Height="17"
+                                    Foreground="{DynamicResource TuiSubtle}" VerticalAlignment="Center"/>
+              </Grid>
+            </Button>
+
+            <Border Classes="tui-divider"/>
+
+            <Button Classes="tui-row-link" Command="{Binding ShowAccountListCommand}">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="账号管理" FontWeight="SemiBold"/>
+                  <TextBlock Text="管理平台账号与本地加密 Cookies" Classes="muted" FontSize="12"/>
+                </StackPanel>
+                <icons:MaterialIcon Grid.Column="1" Kind="ChevronRight" Width="17" Height="17"
+                                    Foreground="{DynamicResource TuiSubtle}" VerticalAlignment="Center"/>
+              </Grid>
+            </Button>
+
+            <Border Classes="tui-divider"/>
+
+            <Button Classes="tui-row-link" Command="{Binding ShowAiSettingCommand}">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="AI 模型" FontWeight="SemiBold"/>
+                  <TextBlock Text="{Binding Settings.CurrentAi.ModelName, TargetNullValue=尚未配置模型}"
+                             Classes="muted" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+                <icons:MaterialIcon Grid.Column="1" Kind="ChevronRight" Width="17" Height="17"
+                                    Foreground="{DynamicResource TuiSubtle}" VerticalAlignment="Center"/>
+              </Grid>
+            </Button>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Nested Subpage Host -->
+    <ContentControl IsVisible="{Binding IsSubPageOpen}"
+                    Content="{Binding ActiveSubPage}"
+                    HorizontalContentAlignment="Stretch"
+                    VerticalContentAlignment="Stretch"/>
+  </Grid>
 </UserControl>

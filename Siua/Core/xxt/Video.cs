@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -100,12 +100,15 @@ public sealed class XxtVideo
 
     public async Task<bool> WaitForEndAsync(
         int timeout = 3_600_000,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Func<Task>? handlePopups = null)
     {
         var timer = Stopwatch.StartNew();
         while (timer.ElapsedMilliseconds < timeout)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (handlePopups is not null)
+                await handlePopups();
             var playerClass = await GetPlayerClassAsync();
             cancellationToken.ThrowIfCancellationRequested();
             if (HasClass(playerClass, EndedClass))
