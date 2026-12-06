@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.Versioning;
 using System.Security;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Playwright;
@@ -17,6 +18,9 @@ namespace Siua.Services;
 public sealed class CoreService : ICoreService
 {
     private const string PassportUrlFragment = "passport";
+    private static readonly Regex XxtAuthenticatedUrlPattern = new(
+        @"^https?://mooc1(?:-[a-z0-9]+)?\.(?:chaoxing|xuexitong)\.com(?::\d+)?(?:/|$)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly string[] BrowserArguments =
     [
         "--disable-blink-features=AutomationControlled",
@@ -166,7 +170,7 @@ public sealed class CoreService : ICoreService
                     }
                     else _logService.AddLog("检测到登录界面，请先登录");
                     _logService.AddLog("等待登录中...");
-                    await _page.WaitForURLAsync(GetAuthenticatedUrlPattern(), new PageWaitForURLOptions
+                    await _page.WaitForURLAsync(GetAuthenticatedUrlRegex(), new PageWaitForURLOptions
                     {
                         Timeout = 300_000,
                         WaitUntil = WaitUntilState.DOMContentLoaded
@@ -558,11 +562,11 @@ public sealed class CoreService : ICoreService
         };
     }
 
-    private string GetAuthenticatedUrlPattern()
+    private Regex GetAuthenticatedUrlRegex()
     {
         return _activePlatform switch
         {
-            LearningPlatformCatalog.XueXiTong => "**/mooc1.chaoxing.com/**",
+            LearningPlatformCatalog.XueXiTong => XxtAuthenticatedUrlPattern,
             //LearningPlatformCatalog.XueXiTong => "**/{mooc1,mooc2-ans}.chaoxing.com/**",
             _ => throw new InvalidOperationException("当前任务没有有效的平台适配器。")
         };
@@ -574,7 +578,8 @@ public sealed class CoreService : ICoreService
             return ZhsLoginNavigator.IsAuthenticationPage(url) || ZhsLoginNavigator.IsPersonalCoursePage(url);
         return IsLoginPage(url) ||
                (string.Equals(_activePlatform, LearningPlatformCatalog.XueXiTong, StringComparison.Ordinal) &&
-                string.Equals(url, "https://i.chaoxing.com/base", StringComparison.OrdinalIgnoreCase));
+                (string.Equals(url, "https://i.chaoxing.com/base", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(url, "https://i.xuexitong.com/base", StringComparison.OrdinalIgnoreCase)));
     }
 
     private string? GetDefaultBrowserPath()

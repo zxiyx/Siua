@@ -12,7 +12,9 @@ internal static class XxtLoginService
     internal static bool IsTrustedLoginUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
         uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort &&
         (uri.Host.Equals("passport2.chaoxing.com", StringComparison.OrdinalIgnoreCase) ||
-         uri.Host.Equals("passport.chaoxing.com", StringComparison.OrdinalIgnoreCase));
+         uri.Host.Equals("passport.chaoxing.com", StringComparison.OrdinalIgnoreCase) ||
+         uri.Host.Equals("passport2.xuexitong.com", StringComparison.OrdinalIgnoreCase) ||
+         uri.Host.Equals("passport.xuexitong.com", StringComparison.OrdinalIgnoreCase));
 
     public static async Task<bool> SubmitOnceAsync(IPage page, string username, string password,
         ILogService log, CancellationToken cancellationToken)
