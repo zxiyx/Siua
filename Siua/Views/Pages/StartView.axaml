@@ -383,117 +383,332 @@
                   IsVisible="{Binding IsOverlayTab}"
                   HorizontalScrollBarVisibility="Disabled">
       <StackPanel Spacing="16" Margin="0,0,0,8">
-        <!-- Strategy & Error HTML Panel -->
+        <!-- Strategy Panel -->
         <Border Classes="tui-panel" Padding="0">
           <StackPanel>
             <Grid ColumnDefinitions="*,Auto" Margin="20,16,20,12">
               <StackPanel Spacing="2" VerticalAlignment="Center">
                 <TextBlock Text="遮罩拦截" Classes="section-title"/>
-                <TextBlock Text="统一管理内置与自定义遮罩规则，报错时自动保存页面 HTML" Classes="muted"/>
+                <TextBlock Text="管理弹窗拦截规则与添加方式" Classes="muted"/>
               </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Border Classes="tui-badge info" VerticalAlignment="Center">
-                  <TextBlock Classes="badge-text info" FontSize="11.5">
-                    <Run Text="{Binding EnabledOverlayRuleCount}" FontWeight="SemiBold"/>
-                    <Run Text=" 条规则生效"/>
-                  </TextBlock>
-                </Border>
-                <Button Classes="tui-btn outline compact"
-                        Command="{Binding OpenErrorHtmlDirectoryCommand}">
-                  <StackPanel Orientation="Horizontal" Spacing="5">
-                    <icons:MaterialIcon Kind="FolderOpenOutline" Width="14" Height="14" VerticalAlignment="Center"/>
-                    <TextBlock Text="打开 HTML 目录" VerticalAlignment="Center"/>
-                  </StackPanel>
-                </Button>
-              </StackPanel>
+              <Border Grid.Column="1" Classes="tui-badge info" VerticalAlignment="Center">
+                <TextBlock Classes="badge-text info" FontSize="11.5">
+                  <Run Text="{Binding EnabledOverlayRuleCount}" FontWeight="SemiBold"/>
+                  <Run Text=" 条生效"/>
+                </TextBlock>
+              </Border>
             </Grid>
 
             <Border Classes="tui-divider"/>
 
             <ctrl:TuiSettingRow Margin="20,14"
                                 Title="启用遮罩拦截"
-                                Description="自动拦截内置与自定义遮罩弹窗；可在下方列表单独开关每条规则">
+                                Description="自动处理已启用的内置与自定义弹窗规则">
               <ctrl:TuiSwitch IsChecked="{Binding Settings.EnableOverlayInterceptor}"/>
             </ctrl:TuiSettingRow>
 
             <Border Classes="tui-divider"/>
 
             <ctrl:TuiSettingRow Margin="20,14"
-                                Title="报错自动添加遮罩"
-                                Description="当出现超时或点击受阻报错时，自动分析页面 HTML 中的遮罩并添加规则">
+                                Title="自动识别遮罩"
+                                Description="报错、播放卡住或遇到未知弹窗时，自动识别并验证关闭后加入规则">
               <ctrl:TuiSwitch IsChecked="{Binding Settings.AutoLearnOverlayOnError}"/>
             </ctrl:TuiSettingRow>
 
             <Border Classes="tui-divider"/>
 
             <ctrl:TuiSettingRow Margin="20,14"
-                                Title="报错保存页面 HTML"
-                                Description="报错后自动将当前页面完整 HTML 保存到 Log/Html 目录的 .txt 文件中">
-              <ctrl:TuiSwitch IsChecked="{Binding Settings.SaveErrorHtml}"/>
+                                Title="记住手动关闭"
+                                Description="手动关掉未适配弹窗后，自动记住点击步骤，下次直接处理">
+              <ctrl:TuiSwitch IsChecked="{Binding Settings.AutoRecordManualOverlay}"/>
+            </ctrl:TuiSettingRow>
+
+            <Border Classes="tui-divider"/>
+
+            <ctrl:TuiSettingRow Margin="20,14"
+                                Title="手动添加规则"
+                                Description="开启后可从运行中的浏览器扫描页面、点击拾取，或粘贴 HTML 添加规则">
+              <ctrl:TuiSwitch IsChecked="{Binding Settings.EnableBrowserOverlayAssist}"/>
             </ctrl:TuiSettingRow>
           </StackPanel>
         </Border>
 
-        <!-- Manual HTML Parser Panel -->
-        <Border Classes="tui-panel" Padding="0">
+        <ctrl:TuiBanner IsVisible="{Binding HasOverlayFeedback}"
+                        Severity="{Binding OverlayFeedbackSeverity}"
+                        Message="{Binding OverlayFeedbackMessage}"
+                        DismissCommand="{Binding DismissOverlayFeedbackCommand}"/>
+
+        <!-- Browser Assist & Manual Rule Builder Panel -->
+        <Border Classes="tui-panel"
+                Padding="0"
+                IsVisible="{Binding Settings.EnableBrowserOverlayAssist}">
           <StackPanel>
             <Grid ColumnDefinitions="*,Auto" Margin="20,16,20,12">
-              <TextBlock Text="手动添加遮罩" Classes="section-title" VerticalAlignment="Center"/>
-              <TextBlock Grid.Column="1"
-                         Text="粘贴遮罩 HTML，自动识别并提取规则"
-                         Classes="muted"
-                         VerticalAlignment="Center"/>
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="手动添加" Classes="section-title"/>
+                <TextBlock Text="从当前浏览器选取弹窗，或粘贴 HTML 代码" Classes="muted"/>
+              </StackPanel>
+              <Border Grid.Column="1" Classes="tui-segments" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="2">
+                  <Button Classes="tui-seg"
+                          Classes.active="{Binding IsOverlayScanMode}"
+                          Content="扫描页面"
+                          Command="{Binding SelectOverlayAddModeCommand}"
+                          CommandParameter="0"/>
+                  <Button Classes="tui-seg"
+                          Classes.active="{Binding IsOverlayPickerMode}"
+                          Content="点击拾取"
+                          Command="{Binding SelectOverlayAddModeCommand}"
+                          CommandParameter="1"/>
+                  <Button Classes="tui-seg"
+                          Classes.active="{Binding IsOverlayHtmlMode}"
+                          Content="粘贴 HTML"
+                          Command="{Binding SelectOverlayAddModeCommand}"
+                          CommandParameter="2"/>
+                </StackPanel>
+              </Border>
             </Grid>
 
             <Border Classes="tui-divider"/>
 
             <StackPanel Margin="20,16" Spacing="12">
-              <ctrl:TuiBanner IsVisible="{Binding HasOverlayFeedback}"
-                              Severity="{Binding OverlayFeedbackSeverity}"
-                              Message="{Binding OverlayFeedbackMessage}"
-                              DismissCommand="{Binding DismissOverlayFeedbackCommand}"/>
+              <ProgressBar Classes="tui-progress"
+                           IsIndeterminate="True"
+                           IsVisible="{Binding IsOverlayAssistBusy}"/>
 
-              <Grid ColumnDefinitions="*,132,148" ColumnSpacing="10">
-                <TextBox Text="{Binding OverlayRuleName}"
-                         PlaceholderText="规则名称（留空则自动命名）"/>
-                <ComboBox Grid.Column="1"
-                          ItemsSource="{Binding OverlayPlatformOptions}"
-                          SelectedItem="{Binding OverlayRulePlatform}"
-                          HorizontalAlignment="Stretch"/>
-                <ComboBox Grid.Column="2"
-                          ItemsSource="{Binding OverlayKindOptions}"
-                          SelectedItem="{Binding OverlayRuleKindOption}"
-                          HorizontalAlignment="Stretch"/>
-              </Grid>
-
-              <TextBox Text="{Binding OverlayHtmlInput}"
-                       AcceptsReturn="True"
-                       TextWrapping="Wrap"
-                       Classes="mono"
-                       MinHeight="116"
-                       MaxHeight="190"
-                       VerticalContentAlignment="Top"
-                       PlaceholderText="粘贴遮罩或弹窗的 HTML 代码，例如：&lt;div class=&quot;el-overlay&quot;&gt;&lt;div role=&quot;dialog&quot;&gt;...&lt;button&gt;我知道了&lt;/button&gt;&lt;/div&gt;&lt;/div&gt;"/>
-
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                <TextBlock Text="支持普通关闭遮罩（按钮/图标）与答题遮罩（单选/多选/提交），自动过滤动态 ID。"
-                           Classes="muted"
-                           FontSize="11.5"
-                           TextWrapping="Wrap"
-                           VerticalAlignment="Center"/>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                  <Button Classes="tui-btn outline compact"
-                          Content="清空"
-                          Command="{Binding ClearOverlayInputCommand}"/>
-                  <Button Classes="tui-btn primary compact"
-                          Command="{Binding ParseAndAddOverlayRuleCommand}">
+              <!-- Mode 0: Scan Active Browser Overlays -->
+              <StackPanel IsVisible="{Binding IsOverlayScanMode}" Spacing="12">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                  <ComboBox ItemsSource="{Binding ActiveBrowserPages}"
+                            SelectedItem="{Binding SelectedBrowserPage}"
+                            PlaceholderText="暂无运行中的浏览器页面（请先启动刷课任务）"
+                            HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ActiveBrowserPageOption">
+                        <TextBlock Text="{Binding DisplayTitle}"
+                                   TextTrimming="CharacterEllipsis"/>
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <Button Grid.Column="1"
+                          Classes="tui-btn outline compact"
+                          Command="{Binding RefreshActiveBrowserPagesCommand}"
+                          ToolTip.Tip="刷新运行中的浏览器列表">
                     <StackPanel Orientation="Horizontal" Spacing="5">
-                      <icons:MaterialIcon Kind="PlusCircleOutline" Width="14" Height="14" VerticalAlignment="Center"/>
-                      <TextBlock Text="解析并添加" VerticalAlignment="Center"/>
+                      <icons:MaterialIcon Kind="Refresh" Width="14" Height="14" VerticalAlignment="Center"/>
+                      <TextBlock Text="刷新" VerticalAlignment="Center"/>
                     </StackPanel>
                   </Button>
-                </StackPanel>
-              </Grid>
+                  <Button Grid.Column="2"
+                          Classes="tui-btn primary compact"
+                          Command="{Binding ScanBrowserOverlaysCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <icons:MaterialIcon Kind="Radar" Width="14" Height="14" VerticalAlignment="Center"/>
+                      <TextBlock Text="扫描页面" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Button>
+                </Grid>
+
+                <Border Classes="tui-card"
+                        Padding="14,12"
+                        IsVisible="{Binding !HasScannedOverlays}">
+                  <TextBlock Text="启动刷课打开浏览器后，点「扫描页面」即可列出当前可见弹窗（自动跳过成绩与交卷窗口）。"
+                             Classes="muted"
+                             FontSize="12"
+                             TextWrapping="Wrap"/>
+                </Border>
+
+                <ItemsControl ItemsSource="{Binding ScannedOverlays}"
+                              IsVisible="{Binding HasScannedOverlays}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ScannedOverlayItem">
+                      <Border Classes="tui-card" Padding="14,12" Margin="0,0,0,8">
+                        <StackPanel Spacing="10">
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                              <Border Classes="tui-badge info" IsVisible="{Binding IsHitAtCenter}" VerticalAlignment="Center">
+                                <TextBlock Text="挡住画面" Classes="badge-text info" FontSize="11"/>
+                              </Border>
+                              <Border Classes="tui-badge success" IsVisible="{Binding IsQuizLike}" VerticalAlignment="Center">
+                                <TextBlock Text="答题弹窗" Classes="badge-text success" FontSize="11"/>
+                              </Border>
+                              <Border Classes="tui-badge" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding ZIndexLabel}" Classes="badge-text" FontSize="11"/>
+                              </Border>
+                              <Border Classes="tui-badge" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding FrameHint}" Classes="badge-text" FontSize="11"/>
+                              </Border>
+                            </StackPanel>
+                          </Grid>
+
+                          <StackPanel Spacing="3">
+                            <TextBlock Text="{Binding ContainerSelector}"
+                                       Classes="mono muted"
+                                       FontSize="11.5"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding PreviewText}"
+                                       Classes="muted"
+                                       FontSize="12"
+                                       MaxLines="2"
+                                       TextWrapping="Wrap"
+                                       TextTrimming="CharacterEllipsis"/>
+                          </StackPanel>
+
+                          <Grid ColumnDefinitions="*,220,Auto,Auto" ColumnSpacing="8">
+                            <TextBox Text="{Binding RuleName}"
+                                     PlaceholderText="规则名称"/>
+                            <ComboBox Grid.Column="1"
+                                      ItemsSource="{Binding Actions}"
+                                      SelectedItem="{Binding SelectedAction}"
+                                      IsEnabled="{Binding HasActions}"
+                                      PlaceholderText="默认按钮"
+                                      HorizontalAlignment="Stretch">
+                              <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:ScannedOverlayActionOption">
+                                  <TextBlock Text="{Binding DisplayLabel}"
+                                             TextTrimming="CharacterEllipsis"/>
+                                </DataTemplate>
+                              </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Button Grid.Column="2"
+                                    Classes="tui-btn outline compact"
+                                    Content="测试并添加"
+                                    CommandParameter="{Binding}"
+                                    x:CompileBindings="False"
+                                    Command="{Binding $parent[UserControl].DataContext.TestAndAddScannedOverlayRuleCommand}"/>
+                            <Button Grid.Column="3"
+                                    Classes="tui-btn primary compact"
+                                    Content="直接添加"
+                                    CommandParameter="{Binding}"
+                                    x:CompileBindings="False"
+                                    Command="{Binding $parent[UserControl].DataContext.AddScannedOverlayRuleCommand}"/>
+                          </Grid>
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+
+              <!-- Mode 1: In-Browser Click Picker -->
+              <StackPanel IsVisible="{Binding IsOverlayPickerMode}" Spacing="12">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <ComboBox ItemsSource="{Binding ActiveBrowserPages}"
+                            SelectedItem="{Binding SelectedBrowserPage}"
+                            PlaceholderText="暂无运行中的浏览器页面（请先启动刷课任务）"
+                            HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ActiveBrowserPageOption">
+                        <TextBlock Text="{Binding DisplayTitle}"
+                                   TextTrimming="CharacterEllipsis"/>
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <Button Grid.Column="1"
+                          Classes="tui-btn outline compact"
+                          Command="{Binding RefreshActiveBrowserPagesCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <icons:MaterialIcon Kind="Refresh" Width="14" Height="14" VerticalAlignment="Center"/>
+                      <TextBlock Text="刷新" VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </Button>
+                </Grid>
+
+                <Grid ColumnDefinitions="*,132,148" ColumnSpacing="10">
+                  <TextBox Text="{Binding OverlayRuleName}"
+                           PlaceholderText="规则名称（留空自动命名）"/>
+                  <ComboBox Grid.Column="1"
+                            ItemsSource="{Binding OverlayPlatformOptions}"
+                            SelectedItem="{Binding OverlayRulePlatform}"
+                            HorizontalAlignment="Stretch"/>
+                  <ComboBox Grid.Column="2"
+                            ItemsSource="{Binding OverlayKindOptions}"
+                            SelectedItem="{Binding OverlayRuleKindOption}"
+                            HorizontalAlignment="Stretch"/>
+                </Grid>
+
+                <Border Classes="tui-card" Padding="14,12">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="使用说明" Classes="field-label"/>
+                    <TextBlock Text="点「开始拾取」切到浏览器，普通弹窗直接点关闭按钮即可；答题弹窗先点选项、再点提交或关闭按钮。"
+                               Classes="muted" FontSize="12" TextWrapping="Wrap"/>
+                    <TextBlock Text="拾取时不会真正触发网页按钮，按 Esc 可随时退出。"
+                               Classes="muted" FontSize="12" TextWrapping="Wrap"/>
+                  </StackPanel>
+                </Border>
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <TextBlock Text="{Binding OverlayPickerStatusText}"
+                             Classes="muted"
+                             FontSize="12"
+                             TextWrapping="Wrap"
+                             VerticalAlignment="Center"/>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Classes="tui-btn primary compact"
+                            IsVisible="{Binding !IsBrowserPickerActive}"
+                            Command="{Binding StartBrowserOverlayPickerCommand}">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <icons:MaterialIcon Kind="CursorDefaultClickOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                        <TextBlock Text="开始拾取" VerticalAlignment="Center"/>
+                      </StackPanel>
+                    </Button>
+                    <Button Classes="tui-btn danger compact"
+                            IsVisible="{Binding IsBrowserPickerActive}"
+                            Command="{Binding CancelBrowserOverlayPickerCommand}">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <icons:MaterialIcon Kind="CloseCircleOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                        <TextBlock Text="取消拾取" VerticalAlignment="Center"/>
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+
+              <!-- Mode 2: Manual HTML Snippet -->
+              <StackPanel IsVisible="{Binding IsOverlayHtmlMode}" Spacing="12">
+                <Grid ColumnDefinitions="*,132,148" ColumnSpacing="10">
+                  <TextBox Text="{Binding OverlayRuleName}"
+                           PlaceholderText="规则名称（留空则自动命名）"/>
+                  <ComboBox Grid.Column="1"
+                            ItemsSource="{Binding OverlayPlatformOptions}"
+                            SelectedItem="{Binding OverlayRulePlatform}"
+                            HorizontalAlignment="Stretch"/>
+                  <ComboBox Grid.Column="2"
+                            ItemsSource="{Binding OverlayKindOptions}"
+                            SelectedItem="{Binding OverlayRuleKindOption}"
+                            HorizontalAlignment="Stretch"/>
+                </Grid>
+
+                <TextBox Text="{Binding OverlayHtmlInput}"
+                         AcceptsReturn="True"
+                         TextWrapping="Wrap"
+                         Classes="mono"
+                         MinHeight="116"
+                         MaxHeight="190"
+                         VerticalContentAlignment="Top"
+                         PlaceholderText="粘贴遮罩或弹窗的 HTML 代码，例如：&lt;div class=&quot;el-overlay&quot;&gt;&lt;div role=&quot;dialog&quot;&gt;...&lt;button&gt;我知道了&lt;/button&gt;&lt;/div&gt;&lt;/div&gt;"/>
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                  <TextBlock Text="支持普通关闭遮罩（按钮/图标）与答题遮罩（单选/多选/提交），自动过滤动态 ID。"
+                             Classes="muted"
+                             FontSize="11.5"
+                             TextWrapping="Wrap"
+                             VerticalAlignment="Center"/>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Classes="tui-btn outline compact"
+                            Content="清空"
+                            Command="{Binding ClearOverlayInputCommand}"/>
+                    <Button Classes="tui-btn primary compact"
+                            Command="{Binding ParseAndAddOverlayRuleCommand}">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <icons:MaterialIcon Kind="PlusCircleOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                        <TextBlock Text="解析并添加" VerticalAlignment="Center"/>
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
             </StackPanel>
           </StackPanel>
         </Border>

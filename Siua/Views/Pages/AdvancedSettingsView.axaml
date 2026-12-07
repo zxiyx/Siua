@@ -237,6 +237,23 @@
           <Border Classes="tui-divider"/>
 
           <ctrl:TuiSettingRow Margin="20,14"
+                              Title="保存报错页面"
+                              Description="出错时保存当前页面完整 HTML 到 Log/Html 目录，方便排查问题">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <Button Classes="tui-btn outline compact"
+                      Command="{Binding OpenErrorHtmlDirectoryCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <icons:MaterialIcon Kind="FolderOpenOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                  <TextBlock Text="打开目录" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <ctrl:TuiSwitch IsChecked="{Binding Settings.SaveErrorHtml}"/>
+            </StackPanel>
+          </ctrl:TuiSettingRow>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
                               Title="清空运行日志"
                               Description="清空内存日志记录及磁盘 Log 文件夹中的历史日志文件">
             <Button Classes="tui-btn outline compact"

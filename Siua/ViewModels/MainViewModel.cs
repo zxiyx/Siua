@@ -24,7 +24,7 @@ public partial class MainViewModel : ViewModelBase
     public PageNavigationService PageNavigationService { get; }
     public StartViewModel? Workbench { get; }
 
-    [ObservableProperty] private string _siuaVersion = "v1.2";
+    [ObservableProperty] private string _siuaVersion = "v2.0.1";
     [ObservableProperty] private PageBase? _activePage;
     public NavigationEntry[] Navigation { get; } =
     [

@@ -138,7 +138,8 @@ public sealed class XxtRunner
 
                 if (!await video.WaitForEndAsync(
                         cancellationToken: cancellationToken,
-                        handlePopups: () => _overlayInterceptor.TryDismissVisibleOverlaysAsync(_page, cancellationToken)))
+                        handlePopups: () => _overlayInterceptor.TryDismissVisibleOverlaysAsync(_page, cancellationToken),
+                        onPlaybackStalled: () => _overlayInterceptor.TryDiscoverAndDismissAsync(_page, "学习通视频停滞", cancellationToken)))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     await LogErrorWithPageAsync("视频结束检测超时，已停止以避免跳过未完成视频", cancellationToken: cancellationToken);

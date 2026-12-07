@@ -9,12 +9,16 @@ using Siua.Interfaces;
 
 namespace Siua.Core;
 
-/// <summary>执行已配置的自定义与报错自学习遮罩规则，并支持报错后自动解析与即时恢复。</summary>
+/// <summary>执行已配置的自定义与自学习遮罩规则，支持运行时主动探测、先验证后保存与录制规则入库。</summary>
 public sealed class OverlayInterceptor
 {
+    private static readonly TimeSpan FailedCandidateCooldown = TimeSpan.FromSeconds(30);
+
     private readonly GlobalSettings _settings;
     private readonly ILogService _logService;
     private readonly string _platform;
+    private readonly object _cooldownLock = new();
+    private readonly Dictionary<string, DateTimeOffset> _failedCandidateCooldowns = new(StringComparer.OrdinalIgnoreCase);
 
     public OverlayInterceptor(GlobalSettings settings, ILogService logService, string platform)
     {
@@ -83,6 +87,68 @@ public sealed class OverlayInterceptor
         return false;
     }
 
+    /// <summary>主动扫描运行时可见遮罩并先验证关闭有效，再写入规则库（方案 1 + 方案 2）。</summary>
+    public async Task<bool> TryDiscoverAndDismissAsync(
+        IPage page,
+        string triggerReason,
+        CancellationToken cancellationToken = default,
+        bool blockingOnly = false)
+    {
+        if (!_settings.EnableOverlayInterceptor || !_settings.AutoLearnOverlayOnError || page.IsClosed)
+            return false;
+
+        if (await TryDismissVisibleOverlaysAsync(page, cancellationToken))
+            return true;
+
+        var candidates = await OverlayRuntimeProbe.ScanVisibleOverlaysAsync(page, _platform, cancellationToken);
+        foreach (var candidate in candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (blockingOnly && !candidate.IsHitAtCenter)
+                continue;
+            if (candidate.IsProtected || _settings.HasBuiltInContainer(candidate.ContainerSelector, _platform))
+                continue;
+
+            if (IsInCooldown(candidate.ContainerSelector))
+                continue;
+
+            var rule = OverlayRuntimeProbe.BuildRuleFromCandidate(
+                candidate,
+                _platform,
+                OverlayRuleSource.AutoError);
+            if (rule is null)
+            {
+                MarkCandidateFailed(candidate.ContainerSelector);
+                continue;
+            }
+
+            if (await TryApplyRuleInPageOrFramesAsync(page, rule, cancellationToken))
+            {
+                if (_settings.TryAddOverlayRule(rule, out var existing))
+                {
+                    _logService.AddLog(
+                        LogLevel.Info,
+                        "Overlay",
+                        $"[{triggerReason}] 已自动识别并添加遮罩规则「{rule.Name}」（{rule.KindLabel}：{rule.SelectorSummary}）");
+                }
+                else if (existing is not null)
+                {
+                    _logService.AddLog(
+                        LogLevel.Info,
+                        "Overlay",
+                        $"[{triggerReason}] 已通过已有遮罩规则「{existing.Name}」关闭遮罩");
+                }
+
+                ClearCandidateCooldown(candidate.ContainerSelector);
+                return true;
+            }
+
+            MarkCandidateFailed(candidate.ContainerSelector);
+        }
+
+        return false;
+    }
+
     public async Task<bool> TryAutoLearnAndDismissAsync(
         IPage page,
         Exception exception,
@@ -103,18 +169,108 @@ public sealed class OverlayInterceptor
             $"{contextMessage}：{exception.Message}",
             exception,
             _platform,
-            cancellationToken);
+            cancellationToken,
+            skipAutoLearn: true);
 
-        if (diagnostic.LearnedRule is not null)
+        if (await TryDismissVisibleOverlaysAsync(page, cancellationToken))
+            return true;
+
+        // 优先使用运行时几何 + 命中探测并先验证关闭有效再入库
+        var candidates = await OverlayRuntimeProbe.ScanVisibleOverlaysAsync(page, _platform, cancellationToken);
+        foreach (var candidate in candidates)
         {
-            if (await TryApplyRuleInPageOrFramesAsync(page, diagnostic.LearnedRule, cancellationToken))
+            cancellationToken.ThrowIfCancellationRequested();
+            if (candidate.IsProtected || _settings.HasBuiltInContainer(candidate.ContainerSelector, _platform))
+                continue;
+
+            var tempRule = OverlayRuntimeProbe.BuildRuleFromCandidate(candidate, _platform, OverlayRuleSource.AutoError);
+            if (tempRule is null)
+                continue;
+
+            if (await TryApplyRuleInPageOrFramesAsync(page, tempRule, cancellationToken))
+            {
+                if (_settings.TryAddOverlayRule(tempRule, out _))
+                {
+                    _logService.AddLog(
+                        LogLevel.Info,
+                        "Overlay",
+                        $"检测到遮罩拦截报错，已自动解析并添加遮罩规则「{tempRule.Name}」（{tempRule.KindLabel}：{tempRule.SelectorSummary}）");
+                }
                 return true;
+            }
         }
 
-        if (diagnostic.LearnedRule is not null || diagnostic.OverlayAlreadyKnown)
-            return await TryDismissVisibleOverlaysAsync(page, cancellationToken);
+        // 回退到对已保存的报错页面 HTML 做静态解析（同样必须先验证能关闭再入库）
+        if (!string.IsNullOrWhiteSpace(diagnostic.HtmlFilePath))
+        {
+            try
+            {
+                var savedHtml = await System.IO.File.ReadAllTextAsync(diagnostic.HtmlFilePath, cancellationToken);
+                var parseResult = OverlayHtmlParser.TryParseFromPageHtml(
+                    savedHtml,
+                    exception.Message,
+                    _platform);
+                if (parseResult.Success &&
+                    parseResult.Rule is not null &&
+                    !_settings.HasBuiltInContainer(parseResult.Rule.ContainerSelector, _platform) &&
+                    await TryApplyRuleInPageOrFramesAsync(page, parseResult.Rule, cancellationToken))
+                {
+                    if (_settings.TryAddOverlayRule(parseResult.Rule, out _))
+                    {
+                        _logService.AddLog(
+                            LogLevel.Info,
+                            "Overlay",
+                            $"检测到遮罩拦截报错，已自动解析并添加遮罩规则「{parseResult.Rule.Name}」（{parseResult.Rule.KindLabel}：{parseResult.Rule.SelectorSummary}）");
+                    }
+                    return true;
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+            }
+        }
 
         return false;
+    }
+
+    public async Task<bool> TryTestAndSaveRuleAsync(
+        IPage page,
+        OverlayRule rule,
+        CancellationToken cancellationToken = default)
+    {
+        if (page.IsClosed || rule is null || string.IsNullOrWhiteSpace(rule.ContainerSelector))
+            return false;
+
+        if (_settings.HasBuiltInContainer(rule.ContainerSelector, _platform))
+            return false;
+
+        if (!await TryApplyRuleInPageOrFramesAsync(page, rule, cancellationToken))
+            return false;
+
+        _settings.TryAddOverlayRule(rule, out _);
+        return true;
+    }
+
+    public bool TrySaveRecordedRule(OverlayRule? rule)
+    {
+        if (rule is null || string.IsNullOrWhiteSpace(rule.ContainerSelector))
+            return false;
+
+        if (_settings.HasBuiltInContainer(rule.ContainerSelector, _platform))
+            return false;
+
+        if (!_settings.TryAddOverlayRule(rule, out _))
+            return false;
+
+        _logService.AddLog(
+            LogLevel.Info,
+            "Overlay",
+            $"已录制并保存遮罩规则「{rule.Name}」（{rule.KindLabel}：{rule.SelectorSummary}）");
+        return true;
     }
 
     private IReadOnlyList<OverlayRule> GetApplicableCustomRules() =>
@@ -122,9 +278,39 @@ public sealed class OverlayInterceptor
             .Where(r => r.IsEnabled &&
                         r.Source != OverlayRuleSource.BuiltIn &&
                         !string.IsNullOrWhiteSpace(r.ContainerSelector) &&
+                        !(r.Source == OverlayRuleSource.AutoError && _settings.HasBuiltInContainer(r.ContainerSelector, _platform)) &&
                         (string.Equals(r.Platform, OverlayPlatforms.All, StringComparison.Ordinal) ||
                          string.Equals(r.Platform, _platform, StringComparison.Ordinal)))
             .ToArray();
+
+    private bool IsInCooldown(string containerSelector)
+    {
+        lock (_cooldownLock)
+        {
+            if (!_failedCandidateCooldowns.TryGetValue(containerSelector, out var until))
+                return false;
+            if (DateTimeOffset.UtcNow < until)
+                return true;
+            _failedCandidateCooldowns.Remove(containerSelector);
+            return false;
+        }
+    }
+
+    private void MarkCandidateFailed(string containerSelector)
+    {
+        lock (_cooldownLock)
+        {
+            _failedCandidateCooldowns[containerSelector] = DateTimeOffset.UtcNow + FailedCandidateCooldown;
+        }
+    }
+
+    private void ClearCandidateCooldown(string containerSelector)
+    {
+        lock (_cooldownLock)
+        {
+            _failedCandidateCooldowns.Remove(containerSelector);
+        }
+    }
 
     private async Task<bool> TryApplyRuleInPageOrFramesAsync(
         IPage page,
@@ -223,8 +409,7 @@ public sealed class OverlayInterceptor
         if (string.IsNullOrWhiteSpace(rule.CloseSelector))
             throw new InvalidOperationException($"遮罩规则「{rule.Name}」缺少关闭按钮选择器");
 
-        var closeLocator = ResolveCloseLocator(container, rule);
-        await closeLocator.ClickAsync(new LocatorClickOptions { Timeout = 1_000 }).WaitAsync(cancellationToken);
+        await ClickCloseWithFallbackAsync(container, rule, cancellationToken);
         await WaitHiddenIfStillPresentAsync(container, cancellationToken);
     }
 
@@ -244,6 +429,9 @@ public sealed class OverlayInterceptor
         if (blocks.Count == 0)
             blocks = [container];
 
+        var containerText = await container.InnerTextAsync();
+        var isMultiChoiceHint = containerText.Contains("多选", StringComparison.OrdinalIgnoreCase);
+
         var clickedAnyOption = false;
         foreach (var block in blocks)
         {
@@ -252,10 +440,20 @@ public sealed class OverlayInterceptor
             if (count == 0)
                 continue;
 
-            await options.Nth(Random.Shared.Next(count))
-                .ClickAsync(new LocatorClickOptions { Timeout = 1_000 })
-                .WaitAsync(cancellationToken);
-            clickedAnyOption = true;
+            var hasCheckbox = await block.Locator("input[type='checkbox']").CountAsync() > 0;
+            var picksNeeded = (isMultiChoiceHint || hasCheckbox) && count >= 2 ? 2 : 1;
+            var pickedIndices = Enumerable.Range(0, count)
+                .OrderBy(_ => Random.Shared.Next())
+                .Take(picksNeeded)
+                .ToArray();
+
+            foreach (var index in pickedIndices)
+            {
+                await options.Nth(index)
+                    .ClickAsync(new LocatorClickOptions { Timeout = 1_000 })
+                    .WaitAsync(cancellationToken);
+                clickedAnyOption = true;
+            }
         }
 
         if (!clickedAnyOption)
@@ -270,25 +468,53 @@ public sealed class OverlayInterceptor
                 await Task.Delay(500, cancellationToken);
             }
         }
+        else
+        {
+            // 没有独立提交按钮时留出选项选中态与反馈渲染时间
+            await Task.Delay(400, cancellationToken);
+        }
 
         if (await container.CountAsync() > 0 && await container.IsVisibleAsync() &&
             !string.IsNullOrWhiteSpace(rule.CloseSelector))
         {
-            var close = ResolveCloseLocator(container, rule);
-            if (await close.CountAsync() > 0 && await close.IsVisibleAsync())
-                await close.ClickAsync(new LocatorClickOptions { Timeout = 1_000 }).WaitAsync(cancellationToken);
+            await ClickCloseWithFallbackAsync(container, rule, cancellationToken);
         }
 
         await WaitHiddenIfStillPresentAsync(container, cancellationToken);
     }
 
-    private static ILocator ResolveCloseLocator(ILocator container, OverlayRule rule)
+    private static async Task ClickCloseWithFallbackAsync(
+        ILocator container,
+        OverlayRule rule,
+        CancellationToken cancellationToken)
     {
         var baseLocator = container.Locator(rule.CloseSelector);
         if (!string.IsNullOrWhiteSpace(rule.CloseButtonText))
-            return baseLocator.Filter(new LocatorFilterOptions { HasTextString = rule.CloseButtonText }).First;
+        {
+            var filtered = baseLocator.Filter(new LocatorFilterOptions { HasTextString = rule.CloseButtonText }).First;
+            if (await filtered.CountAsync() > 0 && await filtered.IsVisibleAsync())
+            {
+                await filtered.ClickAsync(new LocatorClickOptions { Timeout = 1_000 }).WaitAsync(cancellationToken);
+                return;
+            }
+        }
 
-        return baseLocator.Last;
+        var count = await baseLocator.CountAsync();
+        if (count <= 0)
+            throw new InvalidOperationException($"未在遮罩中找到关闭按钮：{rule.CloseSelector}");
+
+        // 优先从最后一个可见匹配点击，若关闭后容器仍可见则依次回退尝试其它候选按钮（如右上角 ×）
+        for (var i = count - 1; i >= 0; i--)
+        {
+            var candidate = baseLocator.Nth(i);
+            if (!await candidate.IsVisibleAsync())
+                continue;
+
+            await candidate.ClickAsync(new LocatorClickOptions { Timeout = 1_000 }).WaitAsync(cancellationToken);
+            await Task.Delay(150, cancellationToken);
+            if (await container.CountAsync() == 0 || !await container.IsVisibleAsync())
+                return;
+        }
     }
 
     private static async Task WaitHiddenIfStillPresentAsync(ILocator container, CancellationToken cancellationToken)

@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Material.Icons;
 using Siua.Common;
+using Siua.Core;
 using Siua.Interfaces;
 using Siua.Services;
 
@@ -87,6 +88,21 @@ public partial class AdvancedSettingsViewModel : PageBase
         catch (Exception ex)
         {
             ShowBanner($"无法打开数据目录：{ex.Message}", NotificationType.Error);
+        }
+    }
+
+    [RelayCommand]
+    private void OpenErrorHtmlDirectory()
+    {
+        try
+        {
+            var dir = PageErrorDiagnostics.ResolveErrorHtmlDirectory(Settings.StorageDirectory);
+            Directory.CreateDirectory(dir);
+            Process.Start(new ProcessStartInfo(dir) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"无法打开报错页面目录：{ex.Message}", NotificationType.Error);
         }
     }
 

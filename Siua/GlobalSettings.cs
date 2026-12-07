@@ -65,6 +65,8 @@ public partial class GlobalSettings : ObservableObject, IDisposable
     [ObservableProperty] private bool _ignoreSystemPath;
     [ObservableProperty] private bool _enableOverlayInterceptor = true;
     [ObservableProperty] private bool _autoLearnOverlayOnError = true;
+    [ObservableProperty] private bool _autoRecordManualOverlay = true;
+    [ObservableProperty] private bool _enableBrowserOverlayAssist = true;
     [ObservableProperty] private bool _saveErrorHtml = true;
 
     public ObservableCollection<OverlayRule> OverlayRules { get; } = [];
@@ -323,6 +325,8 @@ public partial class GlobalSettings : ObservableObject, IDisposable
         IgnoreSystemPath = IgnoreSystemPath,
         EnableOverlayInterceptor = EnableOverlayInterceptor,
         AutoLearnOverlayOnError = AutoLearnOverlayOnError,
+        AutoRecordManualOverlay = AutoRecordManualOverlay,
+        EnableBrowserOverlayAssist = EnableBrowserOverlayAssist,
         SaveErrorHtml = SaveErrorHtml,
         OverlayRules = GetOverlayRulesSnapshot().Select(rule => rule.Clone()).ToArray(),
         Accounts = Accounts.ToArray(),
@@ -395,6 +399,8 @@ public partial class GlobalSettings : ObservableObject, IDisposable
         IgnoreSystemPath = snapshot.IgnoreSystemPath;
         EnableOverlayInterceptor = snapshot.EnableOverlayInterceptor;
         AutoLearnOverlayOnError = snapshot.AutoLearnOverlayOnError;
+        AutoRecordManualOverlay = snapshot.AutoRecordManualOverlay;
+        EnableBrowserOverlayAssist = snapshot.EnableBrowserOverlayAssist;
         SaveErrorHtml = snapshot.SaveErrorHtml;
 
         ApplyOverlayRulesSnapshot(snapshot.OverlayRules);
@@ -471,6 +477,19 @@ public partial class GlobalSettings : ObservableObject, IDisposable
         {
             var match = OverlayRules.FirstOrDefault(r => string.Equals(r.Id, builtInId, StringComparison.Ordinal));
             return match?.IsEnabled ?? true;
+        }
+    }
+
+    public bool HasBuiltInContainer(string? containerSelector, string? platform)
+    {
+        if (string.IsNullOrWhiteSpace(containerSelector))
+            return false;
+
+        lock (_overlayLock)
+        {
+            return OverlayRules.Any(r =>
+                r.Source == OverlayRuleSource.BuiltIn &&
+                r.MatchesContainer(containerSelector, platform));
         }
     }
 

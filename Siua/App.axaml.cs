@@ -181,9 +181,13 @@ public partial class App : Application
         services.AddSingleton<ApiConnectionService>();
         services.AddSingleton<UpdateCheckService>();
         services.AddSingleton<ILogService, LogService>();
+        services.AddSingleton(ActiveBrowserRegistry.Default);
         services.AddSingleton<ICoreService, CoreService>();
-        services.AddSingleton<CourseTaskScheduler>(sp => new CourseTaskScheduler(sp.GetRequiredService<GlobalSettings>(),
-            sp.GetRequiredService<ILogService>(), sp.GetRequiredService<Pix2TextService>()));
+        services.AddSingleton<CourseTaskScheduler>(sp => new CourseTaskScheduler(
+            sp.GetRequiredService<GlobalSettings>(),
+            sp.GetRequiredService<ILogService>(),
+            sp.GetRequiredService<Pix2TextService>(),
+            sp.GetRequiredService<ActiveBrowserRegistry>()));
         return services.BuildServiceProvider();
     }
 }

@@ -6,6 +6,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls.Notifications;
 using Avalonia.Threading;
@@ -43,6 +44,9 @@ public partial class StartViewModel : PageBase
     private GlobalSettings _settings;
     private readonly ICoreService _coreService;
     private readonly CourseTaskScheduler _scheduler;
+    private readonly ActiveBrowserRegistry _browserRegistry;
+    private readonly ILogService _logService;
+    private CancellationTokenSource? _pickerCts;
     public ObservableCollection<CourseChoice> CourseChoices { get; } = [];
     public ObservableCollection<CourseTask> Tasks => _scheduler.Tasks;
     public bool HasTasks => Tasks.Count > 0;
@@ -66,6 +70,34 @@ public partial class StartViewModel : PageBase
     public bool IsTaskTab => WorkspaceTab == 0;
     public bool IsStrategyTab => WorkspaceTab == 1;
     public bool IsOverlayTab => WorkspaceTab == 2;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsOverlayScanMode))]
+    [NotifyPropertyChangedFor(nameof(IsOverlayPickerMode))]
+    [NotifyPropertyChangedFor(nameof(IsOverlayHtmlMode))]
+    private int _overlayAddMode;
+    public bool IsOverlayScanMode => OverlayAddMode == 0;
+    public bool IsOverlayPickerMode => OverlayAddMode == 1;
+    public bool IsOverlayHtmlMode => OverlayAddMode == 2;
+
+    public ObservableCollection<ActiveBrowserPageOption> ActiveBrowserPages { get; } = [];
+    [ObservableProperty] private ActiveBrowserPageOption? _selectedBrowserPage;
+    public bool HasActiveBrowserPages => ActiveBrowserPages.Count > 0;
+    public ObservableCollection<ScannedOverlayItem> ScannedOverlays { get; } = [];
+    public bool HasScannedOverlays => ScannedOverlays.Count > 0;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ScanBrowserOverlaysCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartBrowserOverlayPickerCommand))]
+    private bool _isOverlayAssistBusy;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ScanBrowserOverlaysCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartBrowserOverlayPickerCommand))]
+    [NotifyCanExecuteChangedFor(nameof(CancelBrowserOverlayPickerCommand))]
+    private bool _isBrowserPickerActive;
+
+    [ObservableProperty] private string _overlayPickerStatusText = "选择运行中的浏览器页面后点击「开始拾取」";
 
     public string[] OverlayPlatformOptions { get; } =
         [OverlayPlatforms.All, LearningPlatformCatalog.XueXiTong, LearningPlatformCatalog.ZhiHuiShu];
@@ -127,7 +159,8 @@ public partial class StartViewModel : PageBase
         : IsMultiCourseMode ? "开始所选课程" : "开始刷课";
 
     public StartViewModel(GlobalSettings globalSettings, ICoreService coreService, Pix2TextService pix2TextService,
-        PageNavigationService pageNavigationService, CourseTaskScheduler scheduler) : base("开始", MaterialIconKind.Application, 0)
+        PageNavigationService pageNavigationService, CourseTaskScheduler scheduler,
+        ActiveBrowserRegistry? browserRegistry = null, ILogService? logService = null) : base("开始", MaterialIconKind.Application, 0)
     {
         _settings = globalSettings;
         _selectedPlatform = LearningPlatformCatalog.IsSupported(globalSettings.CurrentPlatform)
@@ -137,6 +170,8 @@ public partial class StartViewModel : PageBase
             globalSettings.CurrentPlatform = _selectedPlatform;
         _coreService = coreService;
         _scheduler = scheduler;
+        _browserRegistry = browserRegistry ?? ActiveBrowserRegistry.Default;
+        _logService = logService ?? NullLogService.Instance;
         foreach (var existingTask in Tasks)
             existingTask.PropertyChanged += OnTaskPropertyChanged;
         Tasks.CollectionChanged += (_, args) =>
@@ -158,6 +193,8 @@ public partial class StartViewModel : PageBase
         foreach (var existingRule in Settings.OverlayRules)
             existingRule.PropertyChanged += OnOverlayRulePropertyChanged;
         Settings.OverlayRules.CollectionChanged += OnOverlayRulesCollectionChanged;
+        _browserRegistry.ActivePagesChanged += ScheduleRefreshActiveBrowserPages;
+        RefreshActiveBrowserPages();
         RefreshLoginAccounts();
         RefreshSelectedCourse();
         RefreshCourseChoices();
@@ -255,6 +292,290 @@ public partial class StartViewModel : PageBase
     }
 
     [RelayCommand]
+    private void SelectOverlayAddMode(string? modeIndex)
+    {
+        if (int.TryParse(modeIndex, out var index) && index is >= 0 and <= 2)
+            OverlayAddMode = index;
+    }
+
+    partial void OnSelectedBrowserPageChanged(ActiveBrowserPageOption? value)
+    {
+        if (value is not null && OverlayPlatformOptions.Contains(value.Platform))
+            OverlayRulePlatform = value.Platform;
+    }
+
+    private void ScheduleRefreshActiveBrowserPages()
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+            RefreshActiveBrowserPages();
+        else
+            Dispatcher.UIThread.Post(RefreshActiveBrowserPages);
+    }
+
+    [RelayCommand]
+    private void RefreshActiveBrowserPages()
+    {
+        var previousId = SelectedBrowserPage?.SessionId;
+        var entries = _browserRegistry.GetActivePages();
+        ActiveBrowserPages.Clear();
+        foreach (var entry in entries)
+            ActiveBrowserPages.Add(new ActiveBrowserPageOption(entry));
+
+        SelectedBrowserPage = ActiveBrowserPages.FirstOrDefault(p => p.SessionId == previousId)
+            ?? ActiveBrowserPages.FirstOrDefault();
+        OnPropertyChanged(nameof(HasActiveBrowserPages));
+    }
+
+    private bool CanRunOverlayAssist() => !IsOverlayAssistBusy && !IsBrowserPickerActive;
+    private bool CanCancelBrowserPicker() => IsBrowserPickerActive;
+
+    [RelayCommand(CanExecute = nameof(CanRunOverlayAssist))]
+    private async Task ScanBrowserOverlaysAsync()
+    {
+        if (SelectedBrowserPage is null || SelectedBrowserPage.Page.IsClosed)
+            RefreshActiveBrowserPages();
+
+        var target = SelectedBrowserPage;
+        if (target is null || target.Page.IsClosed)
+        {
+            OverlayFeedbackSeverity = NotificationType.Warning;
+            OverlayFeedbackMessage = "当前没有运行中的浏览器页面，请先在「课程任务」中启动刷课任务";
+            return;
+        }
+
+        IsOverlayAssistBusy = true;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var candidates = await OverlayRuntimeProbe.ScanVisibleOverlaysAsync(target.Page, target.Platform, cts.Token);
+            ScannedOverlays.Clear();
+            foreach (var candidate in candidates)
+                ScannedOverlays.Add(new ScannedOverlayItem(candidate));
+            OnPropertyChanged(nameof(HasScannedOverlays));
+
+            if (ScannedOverlays.Count == 0)
+            {
+                OverlayFeedbackSeverity = NotificationType.Information;
+                OverlayFeedbackMessage = "当前页面未扫描到可见遮罩浮层（已自动跳过受保护的成绩/交卷窗口）";
+            }
+            else
+            {
+                OverlayFeedbackSeverity = NotificationType.Success;
+                OverlayFeedbackMessage = $"扫描完成，共发现 {ScannedOverlays.Count} 个可见浮层，可选择对应控件后直接添加或实测关闭并添加";
+            }
+        }
+        catch (Exception ex)
+        {
+            OverlayFeedbackSeverity = NotificationType.Error;
+            OverlayFeedbackMessage = $"扫描页面浮层失败：{ex.Message}";
+        }
+        finally
+        {
+            IsOverlayAssistBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private void AddScannedOverlayRule(ScannedOverlayItem? item)
+    {
+        if (item is null)
+            return;
+
+        var platform = SelectedBrowserPage?.Platform ?? OverlayRulePlatform;
+        var rule = OverlayRuntimeProbe.BuildRuleFromCandidate(
+            item.Candidate,
+            platform,
+            OverlayRuleSource.BrowserPicked,
+            item.SelectedAction?.Action,
+            item.RuleName);
+        if (rule is null)
+        {
+            OverlayFeedbackSeverity = NotificationType.Error;
+            OverlayFeedbackMessage = "未从该浮层识别到可用的安全操作控件，请尝试改用「点击拾取」模式";
+            return;
+        }
+
+        if (Settings.HasBuiltInContainer(rule.ContainerSelector, rule.Platform))
+        {
+            OverlayFeedbackSeverity = NotificationType.Warning;
+            OverlayFeedbackMessage = $"容器 {rule.ContainerSelector} 已有内置规则管理，无需重复添加";
+            return;
+        }
+
+        if (!Settings.TryAddOverlayRule(rule, out var existing))
+        {
+            OverlayFeedbackSeverity = NotificationType.Warning;
+            OverlayFeedbackMessage = $"已存在相同遮罩规则「{existing?.Name ?? rule.Name}」，无需重复添加";
+            return;
+        }
+
+        OverlayFeedbackSeverity = NotificationType.Success;
+        OverlayFeedbackMessage = $"已添加{rule.KindLabel}规则「{rule.Name}」：{rule.SelectorSummary}";
+        RefreshOverlayCounts();
+    }
+
+    [RelayCommand]
+    private async Task TestAndAddScannedOverlayRuleAsync(ScannedOverlayItem? item)
+    {
+        if (item is null)
+            return;
+
+        if (SelectedBrowserPage is null || SelectedBrowserPage.Page.IsClosed)
+            RefreshActiveBrowserPages();
+
+        var target = SelectedBrowserPage;
+        if (target is null || target.Page.IsClosed)
+        {
+            OverlayFeedbackSeverity = NotificationType.Warning;
+            OverlayFeedbackMessage = "目标浏览器页面已关闭，无法实测关闭";
+            return;
+        }
+
+        var rule = OverlayRuntimeProbe.BuildRuleFromCandidate(
+            item.Candidate,
+            target.Platform,
+            OverlayRuleSource.BrowserPicked,
+            item.SelectedAction?.Action,
+            item.RuleName);
+        if (rule is null)
+        {
+            OverlayFeedbackSeverity = NotificationType.Error;
+            OverlayFeedbackMessage = "未从该浮层识别到可用的安全操作控件";
+            return;
+        }
+
+        if (Settings.HasBuiltInContainer(rule.ContainerSelector, rule.Platform))
+        {
+            OverlayFeedbackSeverity = NotificationType.Warning;
+            OverlayFeedbackMessage = $"容器 {rule.ContainerSelector} 已有内置规则管理，无需重复添加";
+            return;
+        }
+
+        IsOverlayAssistBusy = true;
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var interceptor = new OverlayInterceptor(Settings, _logService, target.Platform);
+            if (!await interceptor.TryTestAndSaveRuleAsync(target.Page, rule, cts.Token))
+            {
+                OverlayFeedbackSeverity = NotificationType.Warning;
+                OverlayFeedbackMessage = "实测未能关闭该遮罩，规则未写入规则库；请更换动作控件或使用「点击拾取」";
+                return;
+            }
+
+            ScannedOverlays.Remove(item);
+            OnPropertyChanged(nameof(HasScannedOverlays));
+            RefreshOverlayCounts();
+            OverlayFeedbackSeverity = NotificationType.Success;
+            OverlayFeedbackMessage = $"已实测关闭遮罩并保存规则「{rule.Name}」：{rule.SelectorSummary}";
+        }
+        catch (Exception ex)
+        {
+            OverlayFeedbackSeverity = NotificationType.Error;
+            OverlayFeedbackMessage = $"测试遮罩规则失败：{ex.Message}";
+        }
+        finally
+        {
+            IsOverlayAssistBusy = false;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunOverlayAssist))]
+    private async Task StartBrowserOverlayPickerAsync()
+    {
+        if (SelectedBrowserPage is null || SelectedBrowserPage.Page.IsClosed)
+            RefreshActiveBrowserPages();
+
+        var target = SelectedBrowserPage;
+        if (target is null || target.Page.IsClosed)
+        {
+            OverlayFeedbackSeverity = NotificationType.Warning;
+            OverlayFeedbackMessage = "当前没有运行中的浏览器页面，请先启动刷课任务后再进行点击拾取";
+            return;
+        }
+
+        OverlayRuleKind? forcedKind = OverlayRuleKindOption switch
+        {
+            "普通关闭遮罩" => OverlayRuleKind.Close,
+            "答题遮罩" => OverlayRuleKind.Quiz,
+            _ => null
+        };
+
+        _pickerCts?.Cancel();
+        _pickerCts?.Dispose();
+        _pickerCts = new CancellationTokenSource();
+
+        IsBrowserPickerActive = true;
+        OverlayPickerStatusText = "请在浏览器中点击目标弹窗的关闭按钮或选项（按 Esc 取消）";
+        try
+        {
+            var result = await OverlayRuntimeProbe.PickOverlayInBrowserAsync(
+                target.Page,
+                OverlayRulePlatform,
+                forcedKind,
+                OverlayRuleName,
+                _pickerCts.Token);
+
+            if (result.Cancelled)
+            {
+                OverlayPickerStatusText = "已取消拾取";
+                OverlayFeedbackSeverity = NotificationType.Information;
+                OverlayFeedbackMessage = result.Summary ?? "已取消页面拾取";
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(result.ErrorMessage) || result.Rule is null)
+            {
+                OverlayPickerStatusText = "拾取未完成，请重试";
+                OverlayFeedbackSeverity = NotificationType.Error;
+                OverlayFeedbackMessage = result.ErrorMessage ?? "未能生成遮罩规则";
+                return;
+            }
+
+            if (Settings.HasBuiltInContainer(result.Rule.ContainerSelector, result.Rule.Platform))
+            {
+                OverlayPickerStatusText = "已有内置规则管理";
+                OverlayFeedbackSeverity = NotificationType.Warning;
+                OverlayFeedbackMessage = $"容器 {result.Rule.ContainerSelector} 已有内置规则管理，无需重复添加";
+                return;
+            }
+
+            if (!Settings.TryAddOverlayRule(result.Rule, out var existing))
+            {
+                OverlayPickerStatusText = "规则已存在";
+                OverlayFeedbackSeverity = NotificationType.Warning;
+                OverlayFeedbackMessage = $"已存在相同规则「{existing?.Name ?? result.Rule.Name}」，无需重复添加";
+                return;
+            }
+
+            OverlayRuleName = string.Empty;
+            RefreshOverlayCounts();
+            OverlayPickerStatusText = $"已添加「{result.Rule.Name}」";
+            OverlayFeedbackSeverity = NotificationType.Success;
+            OverlayFeedbackMessage = $"已通过页面拾取添加{result.Rule.KindLabel}规则「{result.Rule.Name}」：{result.Rule.SelectorSummary}";
+        }
+        catch (Exception ex)
+        {
+            OverlayPickerStatusText = "拾取失败，请重试";
+            OverlayFeedbackSeverity = NotificationType.Error;
+            OverlayFeedbackMessage = $"页面拾取失败：{ex.Message}";
+        }
+        finally
+        {
+            IsBrowserPickerActive = false;
+            _pickerCts?.Dispose();
+            _pickerCts = null;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCancelBrowserPicker))]
+    private void CancelBrowserOverlayPicker()
+    {
+        _pickerCts?.Cancel();
+        OverlayPickerStatusText = "正在取消…";
+    }
+
+    [RelayCommand]
     private void ParseAndAddOverlayRule()
     {
         OverlayRuleKind? forcedKind = OverlayRuleKindOption switch
@@ -314,26 +635,6 @@ public partial class StartViewModel : PageBase
             OverlayFeedbackSeverity = NotificationType.Information;
             OverlayFeedbackMessage = $"已删除遮罩规则「{rule.Name}」";
             RefreshOverlayCounts();
-        }
-    }
-
-    [RelayCommand]
-    private void OpenErrorHtmlDirectory()
-    {
-        try
-        {
-            var dir = PageErrorDiagnostics.ResolveErrorHtmlDirectory(Settings.StorageDirectory);
-            Directory.CreateDirectory(dir);
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = dir,
-                UseShellExecute = true
-            });
-        }
-        catch (Exception ex)
-        {
-            OverlayFeedbackSeverity = NotificationType.Error;
-            OverlayFeedbackMessage = $"无法打开 HTML 日志目录：{ex.Message}";
         }
     }
 
@@ -585,5 +886,15 @@ public partial class StartViewModel : PageBase
         }
 
         SelectedCourse = Settings.Courses.FirstOrDefault();
+    }
+
+    private sealed class NullLogService : ILogService
+    {
+        public static NullLogService Instance { get; } = new();
+        public event Action<LogEntry>? OnLogAdded { add { } remove { } }
+        public event Action? OnLogCleared { add { } remove { } }
+        public void AddLog(string message) { }
+        public void AddLog(LogLevel level, string source, string message) { }
+        public void Clear() { }
     }
 }

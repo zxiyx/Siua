@@ -160,7 +160,8 @@ public static class PageErrorDiagnostics
         string message,
         Exception? exception = null,
         string? platform = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool skipAutoLearn = false)
     {
         var shouldCaptureHtml = page is { IsClosed: false } &&
                                 ((settings?.SaveErrorHtml ?? true) || (settings?.AutoLearnOverlayOnError ?? false));
@@ -212,7 +213,8 @@ public static class PageErrorDiagnostics
         OverlayRule? learnedRule = null;
         var alreadyKnown = false;
 
-        if (settings is { AutoLearnOverlayOnError: true } &&
+        if (!skipAutoLearn &&
+            settings is { AutoLearnOverlayOnError: true } &&
             captured is not null &&
             OverlayHtmlParser.IsOverlayBlockingError(exception, message))
         {
@@ -228,6 +230,12 @@ public static class PageErrorDiagnostics
 
                 if (!parseResult.Success || parseResult.Rule is null)
                     continue;
+
+                if (settings.HasBuiltInContainer(parseResult.Rule.ContainerSelector, platform))
+                {
+                    alreadyKnown = true;
+                    break;
+                }
 
                 if (settings.TryAddOverlayRule(parseResult.Rule, out var existing))
                 {

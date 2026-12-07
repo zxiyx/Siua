@@ -21,7 +21,9 @@ public enum OverlayRuleSource
 {
     BuiltIn = 0,
     Manual = 1,
-    AutoError = 2
+    AutoError = 2,
+    ManualRecorded = 3,
+    BrowserPicked = 4
 }
 
 /// <summary>遮罩规则适用的平台常量。</summary>
@@ -219,10 +221,12 @@ public sealed class OverlayRule : INotifyPropertyChanged
     public string SourceLabel => Source switch
     {
         OverlayRuleSource.BuiltIn => "内置",
-        OverlayRuleSource.AutoError => "报错学习",
+        OverlayRuleSource.AutoError => "自动识别",
+        OverlayRuleSource.ManualRecorded => "手动记住",
+        OverlayRuleSource.BrowserPicked => "页面拾取",
         _ => "手动添加"
     };
-    public bool IsAutoLearned => Source == OverlayRuleSource.AutoError;
+    public bool IsAutoLearned => Source is OverlayRuleSource.AutoError or OverlayRuleSource.ManualRecorded or OverlayRuleSource.BrowserPicked;
     public bool CanDelete => Source != OverlayRuleSource.BuiltIn;
 
     public string SelectorSummary
@@ -304,23 +308,37 @@ public sealed class OverlayRule : INotifyPropertyChanged
         SampleSnippet = SampleSnippet
     };
 
+    public bool MatchesContainer(string? containerSelector, string? platform)
+    {
+        if (string.IsNullOrWhiteSpace(containerSelector))
+            return false;
+
+        if (!string.Equals(NormalizeSelector(ContainerSelector), NormalizeSelector(containerSelector), StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var targetPlatform = string.IsNullOrWhiteSpace(platform) ? OverlayPlatforms.All : platform;
+        return string.Equals(Platform, targetPlatform, StringComparison.Ordinal) ||
+               string.Equals(Platform, OverlayPlatforms.All, StringComparison.Ordinal) ||
+               string.Equals(targetPlatform, OverlayPlatforms.All, StringComparison.Ordinal);
+    }
+
     public bool MatchesSignature(OverlayRule? other)
     {
         if (other is null) return false;
-        if (!string.Equals(NormalizeSelector(ContainerSelector), NormalizeSelector(other.ContainerSelector), StringComparison.OrdinalIgnoreCase))
+        if (!MatchesContainer(other.ContainerSelector, other.Platform))
             return false;
-        if (Kind != other.Kind) return false;
 
-        var platformMatch = string.Equals(Platform, other.Platform, StringComparison.Ordinal) ||
-                            string.Equals(Platform, OverlayPlatforms.All, StringComparison.Ordinal) ||
-                            string.Equals(other.Platform, OverlayPlatforms.All, StringComparison.Ordinal);
-        if (!platformMatch) return false;
+        // 任一方为内置规则时，只要同容器且平台兼容即视为同一遮罩，避免自学习生成重复规则抢占内置处理。
+        if (Source == OverlayRuleSource.BuiltIn || other.Source == OverlayRuleSource.BuiltIn)
+            return true;
+
+        if (Kind != other.Kind) return false;
 
         if (!string.Equals(NormalizeSelector(MatchKeywords), NormalizeSelector(other.MatchKeywords), StringComparison.OrdinalIgnoreCase))
             return false;
 
         return Kind == OverlayRuleKind.Quiz
-            ? string.Equals(NormalizeSelector(OptionSelector), NormalizeSelector(other.OptionSelector), StringComparison.OrdinalIgnoreCase)
+            ? true
             : string.Equals(NormalizeSelector(CloseSelector), NormalizeSelector(other.CloseSelector), StringComparison.OrdinalIgnoreCase) &&
               string.Equals(CloseButtonText.Trim(), other.CloseButtonText.Trim(), StringComparison.Ordinal);
     }

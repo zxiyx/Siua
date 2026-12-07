@@ -12,17 +12,24 @@ namespace Siua.Services;
 /// <summary>一批任务共用并发额度，每门课独立创建 CoreService 和配置快照。</summary>
 public sealed class CourseTaskScheduler : IDisposable
 {
-    private readonly Func<GlobalSettings, ILogService, CancellationToken, ICoreService> _factory;
+    private readonly Func<GlobalSettings, ILogService, string, CancellationToken, ICoreService> _factory;
     private readonly ILogService _log;
     private bool _disposed;
     private int _number;
     public ObservableCollection<CourseTask> Tasks { get; } = [];
     public bool IsRunning { get; private set; }
-    public CourseTaskScheduler(GlobalSettings settings, ILogService log, Pix2TextService ocr)
-        : this(log, (snapshot, taskLog, token) => new CoreService(taskLog, snapshot, ocr,
-            new AiControlService(snapshot, taskLog, token))) { }
+    public CourseTaskScheduler(
+        GlobalSettings settings,
+        ILogService log,
+        Pix2TextService ocr,
+        ActiveBrowserRegistry? browserRegistry = null)
+        : this(log, (snapshot, taskLog, label, token) => new CoreService(taskLog, snapshot, ocr,
+            new AiControlService(snapshot, taskLog, token), browserRegistry ?? ActiveBrowserRegistry.Default, label)) { }
     public CourseTaskScheduler(ILogService log,
         Func<GlobalSettings, ILogService, CancellationToken, ICoreService> factory)
+        : this(log, (snapshot, taskLog, _, token) => factory(snapshot, taskLog, token)) { }
+    private CourseTaskScheduler(ILogService log,
+        Func<GlobalSettings, ILogService, string, CancellationToken, ICoreService> factory)
     { _log = log; _factory = factory; }
 
     public async Task RunAsync(GlobalSettings settings, IEnumerable<string> courses, int concurrency)
@@ -82,7 +89,7 @@ public sealed class CourseTaskScheduler : IDisposable
             entered = true;
             token.ThrowIfCancellationRequested();
             task.Status = "登录中 / 等待验证";
-            core = _factory(task.Settings, taskLog, token);
+            core = _factory(task.Settings, taskLog, task.Label, token);
             // LoadPlaywright 同步建立取消源后才注册停止，覆盖浏览器启动与登录等待。
             var loading = core.LoadPlaywright(task.CourseUrl);
             using var stop = token.Register(core.Dispose);

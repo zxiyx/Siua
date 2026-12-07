@@ -37,6 +37,8 @@ internal sealed class SettingsSnapshot
     public bool IgnoreSystemPath { get; set; }
     public bool EnableOverlayInterceptor { get; set; } = true;
     public bool AutoLearnOverlayOnError { get; set; } = true;
+    public bool AutoRecordManualOverlay { get; set; } = true;
+    public bool EnableBrowserOverlayAssist { get; set; } = true;
     public bool SaveErrorHtml { get; set; } = true;
     public OverlayRule[] OverlayRules { get; set; } = [];
     public Dictionary<string, string[]> CoursesByPlatform { get; set; } = [];

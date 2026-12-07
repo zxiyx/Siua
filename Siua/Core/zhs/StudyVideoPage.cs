@@ -16,6 +16,7 @@ public sealed class ZhsStudyVideoPage(
     GlobalSettings? settings = null)
 {
     private ILocator Video => page.Locator("#vjs_container_html5_api").First;
+    private long _lastProactiveScanTick;
     private const string KnownDialogs = ".dialog-warn, .dialog-read, #playTopic-dialog, .ai-class-exercise-dialog";
     private const string Dialogs = KnownDialogs + ", .el-overlay, .el-dialog__wrapper, .el-message-box__wrapper, [role='dialog'], [aria-modal='true'], dialog[open], .v-modal, div[class*='dialog-']";
 
@@ -25,7 +26,7 @@ public sealed class ZhsStudyVideoPage(
         var dialogAttempts = 0;
         while (true)
         {
-            await CloseStudyPopupsAsync(token);
+            await CloseStudyPopupsAsync(token, probeCenterOverlays: false);
             try { await action().WaitAsync(token); return; }
             catch (Exception ex) when (
                 (ex is TimeoutException || (ex is PlaywrightException && OverlayHtmlParser.IsOverlayBlockingError(ex, ex.Message))) &&
@@ -53,7 +54,7 @@ public sealed class ZhsStudyVideoPage(
                 {
                     dialogAttempts++;
                     // 点击期间新出现遮罩时处理后重试原操作，不跳过当前小节。
-                    await CloseStudyPopupsAsync(token);
+                    await CloseStudyPopupsAsync(token, probeCenterOverlays: false);
                     continue;
                 }
 
@@ -62,7 +63,7 @@ public sealed class ZhsStudyVideoPage(
         }
     }
 
-    public async Task CloseStudyPopupsAsync(CancellationToken cancellationToken = default)
+    public async Task CloseStudyPopupsAsync(CancellationToken cancellationToken = default, bool probeCenterOverlays = true)
     {
         // 弹题必须先作答才能关闭；不处理考试提交确认或成绩窗口。
         while (true)
@@ -94,6 +95,14 @@ public sealed class ZhsStudyVideoPage(
                             handledUnknownByRule = true;
                             break;
                         }
+                    }
+
+                    if (overlayInterceptor is not null &&
+                        settings is { EnableOverlayInterceptor: true, AutoLearnOverlayOnError: true } &&
+                        await overlayInterceptor.TryDiscoverAndDismissAsync(page, "未知弹窗触发", cancellationToken))
+                    {
+                        handledUnknownByRule = true;
+                        break;
                     }
 
                     await WaitForManualCloseAsync(candidate, cancellationToken);
@@ -149,7 +158,28 @@ public sealed class ZhsStudyVideoPage(
                 { failedDialog = dialog; continue; }
                 closed = true;
             }
-            if (!pending) return;
+            if (!pending)
+            {
+                if (probeCenterOverlays &&
+                    overlayInterceptor is not null &&
+                    settings is { EnableOverlayInterceptor: true, AutoLearnOverlayOnError: true })
+                {
+                    var now = Environment.TickCount64;
+                    if (_lastProactiveScanTick == 0 || now - _lastProactiveScanTick >= 3_000)
+                    {
+                        _lastProactiveScanTick = now;
+                        if (await overlayInterceptor.TryDiscoverAndDismissAsync(
+                                page,
+                                "中心遮罩探测",
+                                cancellationToken,
+                                blockingOnly: true))
+                        {
+                            continue;
+                        }
+                    }
+                }
+                return;
+            }
             if (!closed)
             {
                 var element = await failedDialog!.ElementHandleAsync();
@@ -163,6 +193,13 @@ public sealed class ZhsStudyVideoPage(
     private async Task WaitForManualCloseAsync(IElementHandle dialog, CancellationToken token)
     {
         if (!await dialog.IsVisibleAsync()) return;
+        ManualOverlayRecordingHandle? recording = null;
+        if (overlayInterceptor is not null &&
+            settings is { EnableOverlayInterceptor: true, AutoRecordManualOverlay: true })
+        {
+            recording = await OverlayRuntimeProbe.StartManualCloseRecordingAsync(dialog, token);
+        }
+
         var saved = await ZhsPopupDiagnostics.SaveAsync(dialog, token, diagnosticDirectory);
         log?.Invoke("检测到未适配或无法自动处理的智慧树提示窗口，请在浏览器中手动处理并关闭；程序正在等待，关闭后自动继续。" + saved);
         while (await dialog.IsVisibleAsync())
@@ -170,6 +207,20 @@ public sealed class ZhsStudyVideoPage(
             token.ThrowIfCancellationRequested();
             await Task.Delay(500, token);
         }
+
+        if (recording is not null && overlayInterceptor is not null)
+        {
+            var recordedRule = await OverlayRuntimeProbe.CompleteManualCloseRecordingAsync(
+                recording,
+                LearningPlatformCatalog.ZhiHuiShu,
+                token);
+            if (recordedRule is not null && overlayInterceptor.TrySaveRecordedRule(recordedRule))
+            {
+                log?.Invoke($"提示窗口已关闭，已记住本次关闭操作「{recordedRule.Name}」，下次出现将自动处理");
+                return;
+            }
+        }
+
         log?.Invoke("提示窗口已关闭，继续当前任务");
     }
 
@@ -240,7 +291,7 @@ public sealed class ZhsStudyVideoPage(
 
     public async Task PlaySectionAsync(ZhsSection section, bool muted,
         CancellationToken cancellationToken = default, int timeoutMilliseconds = 7_200_000,
-        int reportWaitMilliseconds = 15_000)
+        int reportWaitMilliseconds = 15_000, int stallProbeMilliseconds = 12_000)
     {
         await CloseStudyPopupsAsync(cancellationToken);
         var wasCurrent = await section.IsCurrentAsync();
@@ -281,6 +332,7 @@ public sealed class ZhsStudyVideoPage(
         var endedSince = -1L;
         var replayCount = 0;
         var lastProgress = 0L;
+        var lastStallProbe = -Math.Max(15_000L, stallProbeMilliseconds);
         var lastTime = -1d;
         var source = await Video.EvaluateAsync<string>("v => v.currentSrc || v.src || ''");
         while (timer.ElapsedMilliseconds < timeoutMilliseconds)
@@ -324,6 +376,21 @@ public sealed class ZhsStudyVideoPage(
 
             if (timer.ElapsedMilliseconds - lastProgress > 120_000)
                 throw new TimeoutException("智慧树视频两分钟未推进，请检查网络、播放器提示或登录状态。");
+
+            if (!ended &&
+                overlayInterceptor is not null &&
+                settings is { EnableOverlayInterceptor: true, AutoLearnOverlayOnError: true } &&
+                timer.ElapsedMilliseconds - lastProgress >= stallProbeMilliseconds &&
+                timer.ElapsedMilliseconds - lastStallProbe >= Math.Max(15_000L, stallProbeMilliseconds))
+            {
+                lastStallProbe = timer.ElapsedMilliseconds;
+                timer.Stop();
+                var dismissed = await overlayInterceptor.TryDiscoverAndDismissAsync(page, "视频播放停滞", cancellationToken);
+                timer.Start();
+                if (dismissed)
+                    lastProgress = timer.ElapsedMilliseconds;
+            }
+
             await Video.EvaluateAsync("""
                 (v, muted) => {
                     v.muted = muted;

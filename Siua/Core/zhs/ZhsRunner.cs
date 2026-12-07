@@ -187,7 +187,8 @@ public sealed class ZhsRunner
                 _settings.VideoPlayRate,
                 _settings.IsMuted,
                 cancellationToken: cancellationToken,
-                handlePopups: () => popups.CloseStudyPopupsAsync(cancellationToken)))
+                handlePopups: () => popups.CloseStudyPopupsAsync(cancellationToken),
+                onPlaybackStalled: () => _overlayInterceptor.TryDiscoverAndDismissAsync(_page, "智慧树视频停滞", cancellationToken)))
         {
             await LogErrorWithPageAsync("视频结束检测超时，已继续处理后续小节", cancellationToken: cancellationToken);
             return;

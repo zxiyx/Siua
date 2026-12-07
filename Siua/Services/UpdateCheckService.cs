@@ -208,7 +208,7 @@ public sealed partial class UpdateCheckService : IDisposable
                 return normalized;
         }
 
-        return "1.2";
+        return "2.0.1";
     }
 
     private static string NormalizeReleaseUrl(string? rawUrl)

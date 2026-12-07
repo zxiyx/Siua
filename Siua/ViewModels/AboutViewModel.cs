@@ -14,7 +14,7 @@ public partial class AboutViewModel : PageBase
 {
     private readonly UpdateCheckService? _updateCheckService;
 
-    public string VersionText => "v1.2";
+    public string VersionText => "v2.0.1";
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CheckForUpdateCommand))]

@@ -28,6 +28,9 @@ public sealed class CoreService : ICoreService
     private readonly GlobalSettings _settings;
     private readonly Pix2TextService _ocrService;
     private readonly AiControlService _aiControlService;
+    private readonly ActiveBrowserRegistry _browserRegistry;
+    private readonly string _taskLabel;
+    private readonly string _sessionId = Guid.NewGuid().ToString("N");
     private IPlaywright? _playwright;
     private IBrowser? _browser;
     private IPage? _page;
@@ -52,12 +55,16 @@ public sealed class CoreService : ICoreService
         ILogService logService,
         GlobalSettings settings,
         Pix2TextService pix2TextService,
-        AiControlService aiControlService)
+        AiControlService aiControlService,
+        ActiveBrowserRegistry? browserRegistry = null,
+        string? taskLabel = null)
     {
         _logService = logService;
         _settings = settings;
         _ocrService = pix2TextService;
         _aiControlService = aiControlService;
+        _browserRegistry = browserRegistry ?? ActiveBrowserRegistry.Default;
+        _taskLabel = taskLabel ?? string.Empty;
     }
 
     public async Task<bool> LoadPlaywright(string courseUrl)
@@ -142,6 +149,7 @@ public sealed class CoreService : ICoreService
             startupToken.ThrowIfCancellationRequested();
             _page = await context.NewPageAsync();
             startupToken.ThrowIfCancellationRequested();
+            _browserRegistry.Register(_sessionId, platform, validatedCourseUrl, _taskLabel, _page, _settings);
             RegisterSessionEvents(_browser, _page, _sessionCts);
             _loginInProgress = true;
 
@@ -415,6 +423,7 @@ public sealed class CoreService : ICoreService
         if (ReferenceEquals(_page, page)) return;
         _page = page;
         _zhsRunner = null; // 任务执行器持有页面引用，接管后必须在新页面上重建。
+        _browserRegistry.Register(_sessionId, _activePlatform ?? _settings.CurrentPlatform, _activeCourseUrl ?? string.Empty, _taskLabel, page, _settings);
         RegisterPageEvents(page, _sessionCts!);
     }
 
@@ -466,6 +475,7 @@ public sealed class CoreService : ICoreService
         }
 
         StopLoginHeartbeat();
+        _browserRegistry.Unregister(_sessionId);
         if (Volatile.Read(ref _isDisposing) == 0 &&
             Interlocked.Exchange(ref _sessionEnded, 1) == 0)
         {
@@ -716,6 +726,7 @@ public sealed class CoreService : ICoreService
         Interlocked.Exchange(ref _isDisposing, 1);
         try
         {
+            _browserRegistry.Unregister(_sessionId);
             var session = Interlocked.Exchange(ref _sessionCts, null);
             session?.Cancel();
             StopLoginHeartbeat();
