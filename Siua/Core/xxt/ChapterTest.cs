@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Playwright;
@@ -58,6 +59,15 @@ public sealed class XxtChapterTest
         await submitButton.ClickAsync();
     }
 
+    public async Task<IReadOnlyList<XxtAudioTarget>> DiscoverSharedAudiosAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_testPanel is null)
+            return [];
+
+        return await XxtAudioPlayer.DiscoverTargetsAsync(_testPanel, cancellationToken, "div.TiMu.newTiMu");
+    }
+
     public async Task LoadQuestionsAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -65,9 +75,7 @@ public sealed class XxtChapterTest
         var frame = await GetRequiredContentFrameAsync(
             _container.Locator("iframe").First,
             cancellationToken);
-        var innerFrame = await GetRequiredContentFrameAsync(
-            frame.Locator("iframe").First,
-            cancellationToken);
+        var innerFrame = await GetRequiredTestContentFrameAsync(frame, cancellationToken);
         _testFrame = innerFrame;
 
         SubmissionStatus = await ReadSubmissionStatusAsync(innerFrame);
@@ -111,18 +119,78 @@ public sealed class XxtChapterTest
     public static async Task<bool> IsBelowPassingScoreAsync(IPage page)
     {
         var message = page.Locator("#workpop:visible #popcontent");
-        return await message.CountAsync() > 0 &&
-            (await message.InnerTextAsync()).Replace(" ", "").Trim().TrimEnd('。', '！', '!') == "未达到及格线，请重做";
+        if (await message.CountAsync() == 0) return false;
+        var text = (await message.First.InnerTextAsync()).Replace(" ", "").Trim().TrimEnd('。', '！', '!');
+        // 学习通按课程设置分别使用 tasktips1 / tasktips2 / backdohereV2 三种文案。
+        return text is "未达到及格线，请重做" or "很遗憾，未达到及格线，请重做" or "未达到通过标准，请重做";
     }
 
     public async Task ConfirmRetryAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!await IsBelowPassingScoreAsync(_container.Page))
+        var page = _container.Page;
+        if (!await IsBelowPassingScoreAsync(page))
             throw new PlaywrightException("未达及格线提示已变化，已停止重做。");
-        var popup = _container.Page.Locator("#workpop:visible");
-        await popup.Locator("#popok").ClickAsync(new() { Timeout = 5_000 }).WaitAsync(cancellationToken);
-        await popup.WaitForAsync(new() { State = WaitForSelectorState.Hidden, Timeout = 5_000 }).WaitAsync(cancellationToken);
+
+        // 点“确定”后平台会把测试 iframe 跳到重做页（backUrl）。先给旧文档打标记并监听导航，
+        // 确认新文档加载完成后再重新读题，避免在旧页面上答题或中途被刷新打断。
+        var watched = new List<IFrame>();
+        if (_testFrame is { IsDetached: false } inner)
+        {
+            watched.Add(inner);
+            if (inner.ParentFrame is { } outer && outer != page.MainFrame) watched.Add(outer);
+            try { await inner.EvaluateAsync("() => { window.__siuaRetryPending = true; }"); }
+            catch (PlaywrightException) { /* 文档可能已在切换，后续按导航结果等待。 */ }
+        }
+
+        var navigating = 0;
+        void OnRequest(object? sender, IRequest request)
+        {
+            try
+            {
+                if (request.IsNavigationRequest && watched.Contains(request.Frame))
+                    Interlocked.Exchange(ref navigating, 1);
+            }
+            catch (PlaywrightException) { /* Service Worker 等请求没有所属 frame。 */ }
+        }
+
+        page.Request += OnRequest;
+        try
+        {
+            var popup = page.Locator("#workpop:visible");
+            await popup.Locator("#popok").ClickAsync(new() { Timeout = 5_000 }).WaitAsync(cancellationToken);
+            await popup.WaitForAsync(new() { State = WaitForSelectorState.Hidden, Timeout = 5_000 }).WaitAsync(cancellationToken);
+
+            var timer = Stopwatch.StartNew();
+            while (timer.ElapsedMilliseconds < 1_500 && Volatile.Read(ref navigating) == 0)
+                await Task.Delay(100, cancellationToken);
+            if (Volatile.Read(ref navigating) == 1)
+                await WaitForRetryPageAsync(cancellationToken);
+        }
+        finally { page.Request -= OnRequest; }
+    }
+
+    private async Task WaitForRetryPageAsync(CancellationToken cancellationToken)
+    {
+        var timer = Stopwatch.StartNew();
+        while (timer.ElapsedMilliseconds < 30_000)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var outer = await TryGetContentFrameAsync(_container.Locator("iframe").First);
+                var inner = outer is null ? null : await TryGetTestContentFrameAsync(outer);
+                if (inner is { IsDetached: false } && await inner.EvaluateAsync<bool>("""
+                        () => !window.__siuaRetryPending && document.readyState !== 'loading' &&
+                            !!document.querySelector('div.TiMu.newTiMu, .testTit_status_complete')
+                        """))
+                    return;
+            }
+            catch (PlaywrightException) when (!_container.Page.IsClosed) { /* 导航期间旧文档会失效。 */ }
+            catch (TimeoutException) when (!_container.Page.IsClosed) { }
+            await Task.Delay(200, cancellationToken);
+        }
+        throw new TimeoutException("已确认重做，但重做页面未在 30 秒内加载出题目，已停止以避免漏题。");
     }
 
     // false 表示平台明确要求重做；其它未知结果仍按原有逻辑超时停止。
@@ -146,7 +214,7 @@ public sealed class XxtChapterTest
                 var outer = await TryGetContentFrameAsync(_container.Locator("iframe").First);
                 if (outer is not null)
                 {
-                    var current = await TryGetContentFrameAsync(outer.Locator("iframe").First) ?? outer;
+                    var current = await TryGetTestContentFrameAsync(outer) ?? outer;
                     SubmissionStatus = await ReadSubmissionStatusAsync(current);
                     if (SubmissionStatus.Length > 0)
                     {
@@ -172,6 +240,24 @@ public sealed class XxtChapterTest
 
         throw new PlaywrightException(
             "已确认提交，但未检测到“已提交”“待批阅”或“已完成”状态。请检查页面提示或网络；已停止以避免重复提交或跳过测试。");
+    }
+
+    private static async Task<IFrame> GetRequiredTestContentFrameAsync(
+        IFrame outerFrame,
+        CancellationToken cancellationToken)
+    {
+        var preferred = outerFrame.Locator("iframe#frame_content").First;
+        var target = await preferred.CountAsync().WaitAsync(cancellationToken) > 0
+            ? preferred
+            : outerFrame.Locator("iframe").First;
+        return await GetRequiredContentFrameAsync(target, cancellationToken);
+    }
+
+    private static async Task<IFrame?> TryGetTestContentFrameAsync(IFrame outerFrame)
+    {
+        var preferred = outerFrame.Locator("iframe#frame_content").First;
+        var target = await preferred.CountAsync() > 0 ? preferred : outerFrame.Locator("iframe").First;
+        return await TryGetContentFrameAsync(target);
     }
 
     private static async Task<IFrame?> TryGetContentFrameAsync(ILocator locator)
@@ -252,6 +338,27 @@ public sealed partial class XxtQuestion
     public int TextAnswerInputCount => IsTextAnswer ? _blanks.Count : 0;
     public IReadOnlyList<XxtAnswerOption> Answers => _answers;
 
+    /// <summary>重做页上每题的上次批改结果；true 对、false 错或半对、null 没有批改标记。</summary>
+    public bool? PreviousAttemptCorrect { get; private set; }
+
+    /// <summary>页面当前已选中的选项标号（重做页会保留上次的选择）。</summary>
+    public IReadOnlyList<string> PreviousSelection { get; private set; } = [];
+
+    /// <summary>上次已答对的选择题直接保留，不再调用 AI，也不改动选项。</summary>
+    public bool CanKeepPreviousAnswer =>
+        PreviousAttemptCorrect == true && !IsFillInBlank && !IsTextAnswer && _answers.Count > 0 &&
+        PreviousSelection.Count > 0 && (AllowsMultipleAnswers || PreviousSelection.Count == 1);
+
+    /// <summary>上次答错时附加给 AI 的提示，避免重做时原样交回错误答案。</summary>
+    public string? RetryHint => PreviousAttemptCorrect != false
+        ? null
+        : PreviousSelection.Count > 0
+            ? $"（提示：本题上次作答“{string.Join(string.Empty, PreviousSelection)}”已被判为错误，请重新分析，不要给出与之完全相同的答案）"
+            : "（提示：本题上次作答已被判为错误，请重新分析后作答）";
+
+    public async Task<IReadOnlyList<XxtAudioTarget>> DiscoverAudiosAsync(CancellationToken cancellationToken = default) =>
+        await XxtAudioPlayer.DiscoverTargetsAsync(_container, cancellationToken);
+
     public async Task LoadAnswersAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -260,11 +367,14 @@ public sealed partial class XxtQuestion
         AllowsMultipleAnswers = false;
         IsFillInBlank = false;
         IsTextAnswer = false;
+        PreviousAttemptCorrect = null;
+        PreviousSelection = [];
         var titleLocator = _container.Locator("div.Zy_TItle.clearfix").First;
         await titleLocator.WaitForAsync();
         Title = await titleLocator.InnerTextAsync();
         var number = titleLocator.Locator("i").First;
         Number = await number.CountAsync() > 0 ? (await number.InnerTextAsync()).Trim() : string.Empty;
+        PreviousAttemptCorrect = await ReadPreviousResultAsync();
 
         // 学习通题型 2 为填空题。题型字段缺失时再使用题干中的题型提示，
         // 避免把问答题、编辑器工具栏中的输入框当作填空。
@@ -284,17 +394,13 @@ public sealed partial class XxtQuestion
             return;
         }
 
-        // 其它题是一个完整文本答案，不是填空，也不能把编辑器工具栏当成选项。
-        IsTextAnswer = type == "8";
+        // 题型 4 为简答题，题型 8 为其它题：两者均为完整主观文本答案，不是填空，也不能把编辑器工具栏当成选项。
+        // 注意：题型 7（计算题）等其余未适配题型必须保持未识别状态，避免误填提交。
+        IsTextAnswer = type is "4" or "8" ||
+            (string.IsNullOrWhiteSpace(type) && Title.Contains("简答题", StringComparison.Ordinal));
         if (IsTextAnswer)
         {
-            var scope = _container.Locator(".Zy_ulTk");
-            var fields = scope.Locator("textarea[id^=answer]");
-            var frames = scope.Locator(".edui-editor-iframeholder iframe, iframe[id^=ueditor_]");
-            await frames.First.WaitForAsync();
-            if (await fields.CountAsync() != 1 || await frames.CountAsync() != 1)
-                throw new PlaywrightException("其它题没有唯一的文本编辑器和答案字段，停止填写。");
-            await AddEditorBlankAsync(frames.First, await fields.First.GetAttributeAsync("id"), null, cancellationToken);
+            await LoadTextAnswerAsync(cancellationToken);
             return;
         }
 
@@ -336,6 +442,151 @@ public sealed partial class XxtQuestion
                 _answers.Add(new XxtAnswerOption(label, answerText, labelText));
             }
         }
+
+        var previous = new List<string>();
+        foreach (var option in _answers)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await ReadSelectedAsync(option) == true)
+                previous.Add(option.Marker);
+        }
+        PreviousSelection = previous;
+    }
+
+    // 重做页在每题下方展示“我的答案”和对错图标（marking_dui / marking_cuo）。
+    private Task<bool?> ReadPreviousResultAsync() => _container.EvaluateAsync<bool?>("""
+        node => {
+            const root = node.closest('.singleQuesId') || node;
+            const box = root.querySelector('.newAnswerBx');
+            if (!box) return null;
+            if (box.querySelector('.marking_cuo, .marking_bandui, .marking_bdui, .marking_half')) return false;
+            if (box.querySelector('.marking_dui')) return true;
+            return null;
+        }
+        """);
+
+    /// <summary>
+    /// 把选项状态调整为恰好等于目标答案。重做页会保留上次的选择，而学习通的 addChoice/addMultipleChoice
+    /// 会在再次点击时取消选中，所以只点击状态不一致的选项。状态无法读取时沿用原逻辑只点目标项。
+    /// </summary>
+    public async Task<bool> SelectOptionsAsync(
+        Func<XxtAnswerOption, bool> shouldSelect,
+        CancellationToken cancellationToken = default)
+    {
+        var desired = _answers.Select(shouldSelect).ToArray();
+        if (!AllowsMultipleAnswers)
+        {
+            // 单选题与原来“依次点击、最后一项生效”的结果保持一致。
+            var last = Array.LastIndexOf(desired, true);
+            for (var index = 0; index < desired.Length; index++)
+                desired[index] = index == last;
+        }
+        if (!desired.Contains(true))
+            return false;
+
+        for (var index = 0; index < _answers.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var selected = await ReadSelectedAsync(_answers[index]);
+            if (selected == desired[index])
+                continue;
+            // 单选题选中目标即会清除其它项，不能再点旧项（那会打乱状态）。
+            if (!desired[index] && (selected is null || !AllowsMultipleAnswers))
+                continue;
+            await _answers[index].Target.ClickAsync().WaitAsync(cancellationToken);
+        }
+
+        for (var attempt = 0; ; attempt++)
+        {
+            var states = new bool?[_answers.Count];
+            for (var index = 0; index < _answers.Count; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                states[index] = await ReadSelectedAsync(_answers[index]);
+            }
+            // 读不出任何选中项说明该布局的表单格式无法解析，沿用原逻辑信任点击结果，避免误停。
+            if (!states.Contains(true))
+                return true;
+            var mismatch = -1;
+            for (var index = 0; index < states.Length && mismatch < 0; index++)
+            {
+                if (states[index] is { } state && state != desired[index])
+                    mismatch = index;
+            }
+            if (mismatch < 0)
+                return true;
+            // 部分页面在 setTimeout 中才回写表单字段，稍等后再确认一次。
+            if (attempt == 0)
+            {
+                await Task.Delay(400, cancellationToken);
+                continue;
+            }
+            throw new PlaywrightException($"选项 {_answers[mismatch].Marker} 的选中状态与答案不一致，已停止提交。");
+        }
+    }
+
+    private async Task LoadTextAnswerAsync(CancellationToken cancellationToken)
+    {
+        var ulTk = _container.Locator(".Zy_ulTk");
+        var scope = await ulTk.CountAsync().WaitAsync(cancellationToken) > 0 ? ulTk : _container;
+        var answerFields = scope.Locator("textarea[id^=answer], textarea[name^=answer]");
+        var frames = scope.Locator(".edui-editor-iframeholder iframe, iframe[id^=ueditor_]");
+        var editorContainers = scope.Locator(".edui-editor, .edui-editor-iframeholder");
+
+        if (await frames.CountAsync().WaitAsync(cancellationToken) > 0 ||
+            await editorContainers.CountAsync().WaitAsync(cancellationToken) > 0)
+        {
+            var mirror = scope.Locator(".InpDIV").First;
+            var hasMirror = await mirror.CountAsync().WaitAsync(cancellationToken) > 0;
+            if (hasMirror)
+                await ActivateBlankEditorAsync(frames.First, mirror, cancellationToken);
+            else
+                await frames.First.WaitForAsync().WaitAsync(cancellationToken);
+
+            if (await answerFields.CountAsync().WaitAsync(cancellationToken) != 1 ||
+                await frames.CountAsync().WaitAsync(cancellationToken) != 1)
+                throw new PlaywrightException("简答题/其它题没有唯一的文本编辑器和答案字段，停止填写。");
+
+            await AddEditorBlankAsync(
+                frames.First,
+                await answerFields.First.GetAttributeAsync("id"),
+                null,
+                cancellationToken,
+                hasMirror ? mirror : null);
+            return;
+        }
+
+        var visibleTextareas = await CollectWritableTextareasAsync(answerFields, cancellationToken);
+        if (visibleTextareas.Count == 0)
+            visibleTextareas = await CollectWritableTextareasAsync(scope.Locator("textarea"), cancellationToken);
+
+        if (visibleTextareas.Count != 1)
+            throw new PlaywrightException("简答题/其它题没有唯一的文本答题框，停止填写。");
+
+        var target = visibleTextareas[0];
+        _blanks.Add(new BlankInput(target, false, await target.GetAttributeAsync("id")));
+    }
+
+    private static async Task<List<ILocator>> CollectWritableTextareasAsync(
+        ILocator candidates,
+        CancellationToken cancellationToken)
+    {
+        var results = new List<ILocator>();
+        var count = await candidates.CountAsync().WaitAsync(cancellationToken);
+        for (var index = 0; index < count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var candidate = candidates.Nth(index);
+            if (!await candidate.IsVisibleAsync().WaitAsync(cancellationToken))
+                continue;
+            var writable = await candidate.EvaluateAsync<bool>("""
+                element => !element.disabled && !element.readOnly &&
+                    !element.closest('.Zy_TItle, .edui-toolbar, .edui-editor-toolbarbox, .edui-popup, .edui-dialog, .latex-inline-pop')
+                """).WaitAsync(cancellationToken);
+            if (writable)
+                results.Add(candidate);
+        }
+        return results;
     }
 
     private async Task LoadBlanksAsync(CancellationToken cancellationToken)
@@ -516,7 +767,7 @@ public sealed partial class XxtQuestion
     public async Task FillTextAnswerAsync(string answer, CancellationToken cancellationToken = default)
     {
         if (!IsTextAnswer || TextAnswerInputCount != 1)
-            throw new PlaywrightException("学习通其它题没有唯一的文本答题框，停止填写。");
+            throw new PlaywrightException("学习通简答题/其它题没有唯一的文本答题框，停止填写。");
         await FillInputsAsync([answer], cancellationToken);
     }
 

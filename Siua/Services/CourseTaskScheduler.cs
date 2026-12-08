@@ -22,9 +22,10 @@ public sealed class CourseTaskScheduler : IDisposable
         GlobalSettings settings,
         ILogService log,
         Pix2TextService ocr,
-        ActiveBrowserRegistry? browserRegistry = null)
+        ActiveBrowserRegistry? browserRegistry = null,
+        ILiveCaptionsService? liveCaptionsService = null)
         : this(log, (snapshot, taskLog, label, token) => new CoreService(taskLog, snapshot, ocr,
-            new AiControlService(snapshot, taskLog, token), browserRegistry ?? ActiveBrowserRegistry.Default, label)) { }
+            new AiControlService(snapshot, taskLog, token), browserRegistry ?? ActiveBrowserRegistry.Default, label, liveCaptionsService)) { }
     public CourseTaskScheduler(ILogService log,
         Func<GlobalSettings, ILogService, CancellationToken, ICoreService> factory)
         : this(log, (snapshot, taskLog, _, token) => factory(snapshot, taskLog, token)) { }

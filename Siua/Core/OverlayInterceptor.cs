@@ -45,7 +45,7 @@ public sealed class OverlayInterceptor
             foreach (var rule in customRules)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (await TryApplyRuleInPageOrFramesAsync(page, rule, cancellationToken))
+                if (await TryApplyRuleInPageOrFramesAsync(page, rule, cancellationToken, emitLog: false))
                 {
                     handledInPass = true;
                     handledAny = true;
@@ -122,7 +122,7 @@ public sealed class OverlayInterceptor
                 continue;
             }
 
-            if (await TryApplyRuleInPageOrFramesAsync(page, rule, cancellationToken))
+            if (await TryApplyRuleInPageOrFramesAsync(page, rule, cancellationToken, emitLog: false))
             {
                 if (_settings.TryAddOverlayRule(rule, out var existing))
                 {
@@ -187,7 +187,7 @@ public sealed class OverlayInterceptor
             if (tempRule is null)
                 continue;
 
-            if (await TryApplyRuleInPageOrFramesAsync(page, tempRule, cancellationToken))
+            if (await TryApplyRuleInPageOrFramesAsync(page, tempRule, cancellationToken, emitLog: false))
             {
                 if (_settings.TryAddOverlayRule(tempRule, out _))
                 {
@@ -213,7 +213,7 @@ public sealed class OverlayInterceptor
                 if (parseResult.Success &&
                     parseResult.Rule is not null &&
                     !_settings.HasBuiltInContainer(parseResult.Rule.ContainerSelector, _platform) &&
-                    await TryApplyRuleInPageOrFramesAsync(page, parseResult.Rule, cancellationToken))
+                    await TryApplyRuleInPageOrFramesAsync(page, parseResult.Rule, cancellationToken, emitLog: false))
                 {
                     if (_settings.TryAddOverlayRule(parseResult.Rule, out _))
                     {
@@ -315,11 +315,12 @@ public sealed class OverlayInterceptor
     private async Task<bool> TryApplyRuleInPageOrFramesAsync(
         IPage page,
         OverlayRule rule,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool emitLog = true)
     {
         foreach (var scope in GetSearchScopes(page))
         {
-            if (await TryApplyRuleInScopeAsync(scope.Locator, rule, cancellationToken))
+            if (await TryApplyRuleInScopeAsync(scope.Locator, rule, cancellationToken, emitLog))
                 return true;
         }
         return false;
@@ -328,7 +329,8 @@ public sealed class OverlayInterceptor
     private async Task<bool> TryApplyRuleInScopeAsync(
         Func<string, ILocator> locate,
         OverlayRule rule,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool emitLog = true)
     {
         ILocator? container;
         try
@@ -352,12 +354,14 @@ public sealed class OverlayInterceptor
             if (rule.Kind == OverlayRuleKind.Quiz)
             {
                 await ExecuteQuizRuleAsync(container, rule, cancellationToken);
-                _logService.AddLog(LogLevel.Info, "Overlay", $"已通过答题遮罩规则「{rule.Name}」处理遮罩");
+                if (emitLog)
+                    _logService.AddLog(LogLevel.Info, "Overlay", $"已通过答题遮罩规则「{rule.Name}」处理遮罩");
             }
             else
             {
                 await ExecuteCloseRuleAsync(container, rule, cancellationToken);
-                _logService.AddLog(LogLevel.Info, "Overlay", $"已通过遮罩规则「{rule.Name}」关闭遮罩");
+                if (emitLog)
+                    _logService.AddLog(LogLevel.Info, "Overlay", $"已通过遮罩规则「{rule.Name}」关闭遮罩");
             }
             return true;
         }

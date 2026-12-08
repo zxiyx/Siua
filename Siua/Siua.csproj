@@ -3,6 +3,7 @@
         <OutputType>WinExe</OutputType>
         <Version>2.0.1</Version>
         <Nullable>enable</Nullable>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <ApplicationManifest>app.manifest</ApplicationManifest>
         <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
         <ApplicationIcon>Assets\siua.ico</ApplicationIcon>
@@ -53,6 +54,7 @@
         <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="9.0.6" />
         <PackageReference Include="Newtonsoft.Json" Version="13.0.5-beta1" />
         <PackageReference Include="OpenAI-DotNet" Version="8.8.8" />
+        <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.269" PrivateAssets="all" />
 
     </ItemGroup>
 

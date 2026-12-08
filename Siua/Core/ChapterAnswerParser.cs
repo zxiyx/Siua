@@ -2,13 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Siua.Core;
 
 /// <summary>Index 是截图中从上到下的顺序，不依赖可能重复的页面题号。</summary>
+/// <remarks>PreviousAnswers/PreviousCorrect 仅在“未达到及格线，请重做”的页面上有值，普通答题时不写入提示词。</remarks>
 public sealed record ChapterQuestionSpec(
     int Index, string Number, int BlankCount, bool Multiple, IReadOnlyList<string> Options,
-    bool IsTextAnswer = false);
+    bool IsTextAnswer = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? PreviousAnswers = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? PreviousCorrect = null);
 
 internal static class ChapterAnswerParser
 {

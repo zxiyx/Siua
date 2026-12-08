@@ -120,9 +120,13 @@ public sealed partial class XxtQuestion
             const item = label.closest('li') || label;
             const input = label.control || item.querySelector('input[type=radio], input[type=checkbox]');
             if (input) return input.checked;
-            const marker = item.querySelector('.num_option');
-            const name = marker?.getAttribute('name') || (item.getAttribute('qid') ? 'answer' + item.getAttribute('qid') : null);
-            const field = name && label.ownerDocument.getElementById(name);
+            // 多选题标记为 .num_option_dx，name 是 answercheck{qid}；真正的表单字段始终是 answer{qid}。
+            // 选项乱序时显示字母与 data 不同，必须用 data 与表单值比较。
+            const marker = item.querySelector('.num_option, .num_option_dx');
+            const doc = label.ownerDocument;
+            const qid = item.getAttribute('qid');
+            const name = marker?.getAttribute('name');
+            const field = (qid && doc.getElementById('answer' + qid)) || (name && doc.getElementById(name));
             if (field && 'value' in field) {
                 const value = field.value.trim().toUpperCase();
                 const key = (marker?.getAttribute('data') || markerText).trim().toUpperCase();
@@ -133,6 +137,7 @@ public sealed partial class XxtQuestion
             }
             const aria = item.getAttribute('aria-checked') ?? label.getAttribute('aria-checked');
             if (aria === 'true' || aria === 'false') return aria === 'true';
+            if (marker && (marker.classList.contains('check_answer') || marker.classList.contains('check_answer_dx'))) return true;
             return null;
         }
         """, answer.Marker);

@@ -68,14 +68,18 @@
                                      FontSize="12.5"
                                      LineHeight="20"
                                      TextWrapping="Wrap"
-                                     Margin="0,1.5">
-                  <Run Text="{Binding DatePrefix}" Foreground="#8A91A8"/>
+                                     Margin="0,1.5"
+                                     ToolTip.Tip="{Binding FullTimestamp}">
+                  <Run Text="{Binding DatePrefix}" Foreground="#7D859B"/>
+                  <Run Text="  "/>
                   <Run Text="{Binding ConsoleLevelTag}"
                        Foreground="{Binding Level, Converter={x:Static conv:LogLevelBrushConverter.Instance}}"
                        FontWeight="SemiBold"/>
-                  <Run Text="{Binding SourceTag}" Foreground="#98A2B8"/>
-                  <Run Text=" "/>
+                  <Run Text="  "/>
+                  <Run Text="{Binding SourceTag}" Foreground="#9AA4BA"/>
+                  <Run Text="  "/>
                   <Run Text="{Binding Message}" Foreground="#E6EAF2"/>
+                  <Run Text="{Binding RepeatBadge}" Foreground="#F0B45B" FontWeight="SemiBold"/>
                 </SelectableTextBlock>
               </DataTemplate>
             </ItemsControl.ItemTemplate>

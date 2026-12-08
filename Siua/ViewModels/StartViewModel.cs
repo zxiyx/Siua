@@ -129,6 +129,9 @@ public partial class StartViewModel : PageBase
     public bool HasTaskMessage => !string.IsNullOrWhiteSpace(TaskMessage);
     private readonly Pix2TextService _pix2TextService;
     private readonly PageNavigationService _pageNavigationService;
+    private readonly ILiveCaptionsService? _liveCaptionsService;
+    public bool IsLiveCaptionsSupported { get; }
+    public string ListeningTranscriptionDescription { get; }
     private readonly Dictionary<string, string> _selectedCourseByPlatform =
         new(StringComparer.Ordinal);
     private ObservableCollection<string> _observedCourses;
@@ -160,9 +163,18 @@ public partial class StartViewModel : PageBase
 
     public StartViewModel(GlobalSettings globalSettings, ICoreService coreService, Pix2TextService pix2TextService,
         PageNavigationService pageNavigationService, CourseTaskScheduler scheduler,
-        ActiveBrowserRegistry? browserRegistry = null, ILogService? logService = null) : base("开始", MaterialIconKind.Application, 0)
+        ActiveBrowserRegistry? browserRegistry = null, ILogService? logService = null,
+        ILiveCaptionsService? liveCaptionsService = null) : base("开始", MaterialIconKind.Application, 0)
     {
         _settings = globalSettings;
+        _liveCaptionsService = liveCaptionsService;
+        var liveEnv = _liveCaptionsService?.CheckEnvironment();
+        IsLiveCaptionsSupported = liveEnv?.IsSupported ?? false;
+        ListeningTranscriptionDescription = IsLiveCaptionsSupported
+            ? "遇到学习通英语听力题时自动播放音频，拦截 Windows 11 实时字幕并与题目一并发送给 AI"
+            : liveEnv?.UnsupportedReason ?? "仅支持 Windows 11（22H2 及以上），当前系统不可用";
+        if (!IsLiveCaptionsSupported && _settings.EnableListeningTranscription)
+            _settings.EnableListeningTranscription = false;
         _selectedPlatform = LearningPlatformCatalog.IsSupported(globalSettings.CurrentPlatform)
             ? globalSettings.CurrentPlatform
             : LearningPlatformCatalog.XueXiTong;
@@ -746,6 +758,9 @@ public partial class StartViewModel : PageBase
 
     [RelayCommand]
     private void NavigateToPix2Text() => _pageNavigationService.RequestNavigation("pix2text");
+
+    [RelayCommand]
+    private void NavigateToLiveCaptions() => _pageNavigationService.RequestNavigation("livecaptions");
 
     private void RefreshCourseChoices()
     {

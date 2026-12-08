@@ -160,6 +160,7 @@ public partial class App : Application
             .AddView<AccountEditView, AccountEditViewModel>(services)
             .AddView<StartView, StartViewModel>(services)
             .AddView<Pix2TextView, Pix2TextViewModel>(services)
+            .AddView<LiveCaptionsView, LiveCaptionsViewModel>(services)
             .AddView<AboutView, AboutViewModel>(services)
             .AddView<SettingsView, SettingsViewModel>(services)
             .AddView<AdvancedSettingsView, AdvancedSettingsViewModel>(services)
@@ -181,13 +182,15 @@ public partial class App : Application
         services.AddSingleton<ApiConnectionService>();
         services.AddSingleton<UpdateCheckService>();
         services.AddSingleton<ILogService, LogService>();
+        services.AddSingleton<ILiveCaptionsService, LiveCaptionsService>();
         services.AddSingleton(ActiveBrowserRegistry.Default);
         services.AddSingleton<ICoreService, CoreService>();
         services.AddSingleton<CourseTaskScheduler>(sp => new CourseTaskScheduler(
             sp.GetRequiredService<GlobalSettings>(),
             sp.GetRequiredService<ILogService>(),
             sp.GetRequiredService<Pix2TextService>(),
-            sp.GetRequiredService<ActiveBrowserRegistry>()));
+            sp.GetRequiredService<ActiveBrowserRegistry>(),
+            sp.GetRequiredService<ILiveCaptionsService>()));
         return services.BuildServiceProvider();
     }
 }

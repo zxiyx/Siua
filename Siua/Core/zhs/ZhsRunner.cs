@@ -179,7 +179,7 @@ public sealed class ZhsRunner
         {
             var finished = await video.TryFinishAsync(cancellationToken);
             LogInfo(finished
-                ? "操控视频进度成功，视频播放完毕"
+                ? "已快进至视频末尾，等待完成"
                 : "操控视频进度失败，继续正常播放");
         }
 
@@ -221,7 +221,7 @@ public sealed class ZhsRunner
             if (examPage is null) throw new InvalidOperationException("测试页面未打开");
             if (chapterTest.IsWisdomMooc && await chapterTest.IsWisdomTestCompletedAsync(examPage, cancellationToken))
             {
-                LogInfo("该章节测试已完成：成绩控件可见或提交、暂存按钮不可见且试卷为只读状态，返回课程");
+                LogInfo("该章节测试已完成，返回课程");
                 succeeded = true;
                 return true;
             }
@@ -424,6 +424,11 @@ public sealed class ZhsRunner
         }
         var response = await _aiControlService.GetChapterAnswers(text, specs);
         cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(response))
+        {
+            DisableAutoTest("AI 配置或请求异常，未获取到答案（请检查 API Key、接口地址和模型名），已关闭智慧树自动答题");
+            return null;
+        }
         if (!ChapterAnswerParser.TryParse(response, specs, out var answers))
         {
             DisableAutoTest("智慧树整份试卷答案的题号或选项不匹配，未填写或提交，已停止答题");

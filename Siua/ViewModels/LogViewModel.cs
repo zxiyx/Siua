@@ -10,7 +10,7 @@ using Siua.Interfaces;
 
 namespace Siua.ViewModels;
 
-/// <summary>管理运行日志的展示与筛选状态。</summary>
+/// <summary>管理运行日志的展示、去重折叠与筛选状态。</summary>
 public partial class LogViewModel : PageBase
 {
     private const int MaxLogs = 3000;
@@ -28,8 +28,8 @@ public partial class LogViewModel : PageBase
     [ObservableProperty] private string _selectedSourceFilter = "全部来源";
     partial void OnSelectedSourceFilterChanged(string value) => RefreshFilter();
 
-    public string[] LevelFilters { get; } = ["Info + Error", "全部", "Info", "Error", "Browser"];
-    [ObservableProperty] private string _selectedLevelFilter = "Info + Error";
+    public string[] LevelFilters { get; } = ["信息 + 错误", "全部", "仅信息", "仅错误", "仅页面"];
+    [ObservableProperty] private string _selectedLevelFilter = "信息 + 错误";
 
     partial void OnSelectedLevelFilterChanged(string value)
     {
@@ -43,16 +43,19 @@ public partial class LogViewModel : PageBase
                     ShowError = true;
                     ShowBrowser = true;
                     break;
+                case "仅信息":
                 case "Info":
                     ShowInfo = true;
                     ShowError = false;
                     ShowBrowser = false;
                     break;
+                case "仅错误":
                 case "Error":
                     ShowInfo = false;
                     ShowError = true;
                     ShowBrowser = false;
                     break;
+                case "仅页面":
                 case "Browser":
                     ShowInfo = false;
                     ShowError = false;
@@ -91,9 +94,15 @@ public partial class LogViewModel : PageBase
         {
             Dispatcher.UIThread.Post(() =>
             {
+                if (FindCollapsiblePrevious(entry) is { } previous)
+                {
+                    previous.IncrementRepeat(entry.Time);
+                    return;
+                }
+
                 AllLogs.Add(entry);
-                if (!string.IsNullOrWhiteSpace(entry.Source) && !SourceFilters.Contains(entry.Source))
-                    SourceFilters.Add(entry.Source);
+                if (!string.IsNullOrWhiteSpace(entry.DisplaySource) && !SourceFilters.Contains(entry.DisplaySource))
+                    SourceFilters.Add(entry.DisplaySource);
                 if (entry.TaskLabel is not null)
                 {
                     if (!SourceFilters.Contains(entry.TaskLabel))
@@ -124,6 +133,24 @@ public partial class LogViewModel : PageBase
             });
         };
     }
+
+    private LogEntry? FindCollapsiblePrevious(LogEntry current)
+    {
+        for (var i = AllLogs.Count - 1; i >= 0; i--)
+        {
+            var candidate = AllLogs[i];
+            if (current.Level != LogLevel.Browser && candidate.Level == LogLevel.Browser)
+                continue;
+            return IsSameLog(candidate, current) ? candidate : null;
+        }
+        return null;
+    }
+
+    private static bool IsSameLog(LogEntry previous, LogEntry current) =>
+        previous.Level == current.Level &&
+        string.Equals(previous.Source, current.Source, StringComparison.Ordinal) &&
+        string.Equals(previous.TaskLabel, current.TaskLabel, StringComparison.Ordinal) &&
+        string.Equals(previous.Message, current.Message, StringComparison.Ordinal);
 
     partial void OnShowInfoChanged(bool value)
     {
@@ -159,6 +186,7 @@ public partial class LogViewModel : PageBase
         if (!levelOk) return false;
 
         bool sourceOk = SelectedSourceFilter == "全部来源" ||
+                        string.Equals(e.DisplaySource, SelectedSourceFilter, StringComparison.Ordinal) ||
                         string.Equals(e.Source, SelectedSourceFilter, StringComparison.Ordinal) ||
                         string.Equals(e.TaskLabel, SelectedSourceFilter, StringComparison.Ordinal);
         if (!sourceOk) return false;

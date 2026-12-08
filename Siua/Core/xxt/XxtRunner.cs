@@ -16,12 +16,16 @@ namespace Siua.Core.Xxt;
 public sealed class XxtRunner
 {
     private const string LogSource = "Xxt";
+    private const int MaxRandomRetries = 5;
+    // AI 重做每轮都会重新请求 AI，限制次数以免持续消耗额度。
+    private const int MaxAiRetries = 3;
 
     private readonly IPage _page;
     private readonly GlobalSettings _settings;
     private readonly ILogService _logService;
     private readonly Pix2TextService _ocrService;
     private readonly AiControlService _aiControlService;
+    private readonly ILiveCaptionsService? _liveCaptionsService;
     private readonly OverlayInterceptor _overlayInterceptor;
     public bool CompletedSuccessfully { get; private set; }
 
@@ -30,13 +34,15 @@ public sealed class XxtRunner
         GlobalSettings settings,
         ILogService logService,
         Pix2TextService ocrService,
-        AiControlService aiControlService)
+        AiControlService aiControlService,
+        ILiveCaptionsService? liveCaptionsService = null)
     {
         _page = page;
         _settings = settings;
         _logService = logService;
         _ocrService = ocrService;
         _aiControlService = aiControlService;
+        _liveCaptionsService = liveCaptionsService;
         _overlayInterceptor = new OverlayInterceptor(settings, logService, LearningPlatformCatalog.XueXiTong);
     }
 
@@ -72,6 +78,8 @@ public sealed class XxtRunner
             }
 
             if (!await ProcessVideosAsync(resolver.Videos, chapterToken))
+                return false;
+            if (!await ProcessAudiosAsync(resolver.Audios, chapterToken))
                 return false;
             await ProcessDocumentsAsync(resolver.Docs, chapterToken);
 
@@ -132,8 +140,8 @@ public sealed class XxtRunner
                 {
                     var finished = await video.TryFinishAsync(cancellationToken);
                     LogInfo(finished
-                        ? "操控视频进度成功，视频播放完毕"
-                        : "操控视频进度失败，正常播放视频");
+                        ? "已快进至视频末尾，等待完成"
+                        : "操控视频进度失败，继续正常播放");
                 }
 
                 if (!await video.WaitForEndAsync(
@@ -165,6 +173,52 @@ public sealed class XxtRunner
         return true;
     }
 
+    private async Task<bool> ProcessAudiosAsync(
+        IReadOnlyList<XxtAudio> audios,
+        CancellationToken cancellationToken)
+    {
+        foreach (var audio in audios)
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_settings.JumpCompleted && await audio.IsCompletedAsync())
+                    continue;
+
+                var label = string.IsNullOrWhiteSpace(audio.DisplayName) ? "录音" : audio.DisplayName;
+                LogInfo($"正在播放音频任务：{label}");
+                await _overlayInterceptor.TryDismissVisibleOverlaysAsync(_page, cancellationToken);
+                await audio.InitializeAsync(cancellationToken);
+
+                if (!await audio.PlayToEndAsync(
+                        cancellationToken: cancellationToken,
+                        handlePopups: () => _overlayInterceptor.TryDismissVisibleOverlaysAsync(_page, cancellationToken),
+                        onPlaybackStalled: () => _overlayInterceptor.TryDiscoverAndDismissAsync(_page, "学习通音频停滞", cancellationToken)))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await LogErrorWithPageAsync("音频结束检测超时，已停止以避免跳过未完成任务", cancellationToken: cancellationToken);
+                    return false;
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                LogInfo($"音频任务播放完成：{label}");
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception) when (
+                exception is PlaywrightException or TimeoutException or InvalidOperationException &&
+                !_page.IsClosed)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await LogErrorWithPageAsync($"音频任务处理失败，已停止：{exception}", exception, cancellationToken);
+                return false;
+            }
+        }
+        return true;
+    }
+
     private async Task ProcessDocumentsAsync(
         IReadOnlyList<XxtDocument> documents,
         CancellationToken cancellationToken)
@@ -172,7 +226,6 @@ public sealed class XxtRunner
         if (documents.Count == 0)
             return;
 
-        LogInfo("检测到文档...");
         foreach (var document in documents)
         {
             try
@@ -181,10 +234,9 @@ public sealed class XxtRunner
                 if (_settings.JumpCompleted && await document.IsCompletedAsync())
                     continue;
 
-                LogInfo("完成文档中...");
                 await _overlayInterceptor.TryDismissVisibleOverlaysAsync(_page, cancellationToken);
                 await document.ScrollToEndAsync(cancellationToken);
-                LogInfo(document.IsCompleted ? "完成文档" : "文档已浏览（无任务点标记）");
+                LogInfo(document.IsCompleted ? "文档已完成" : "文档已浏览（无任务点标记）");
             }
             catch (OperationCanceledException)
             {
@@ -202,8 +254,15 @@ public sealed class XxtRunner
         XxtPageResolver resolver,
         CancellationToken cancellationToken)
     {
-        foreach (var chapterTest in resolver.Tests)
+        var totalTests = resolver.Tests.Count;
+        var usedLiveCaptions = false;
+        try
         {
+        for (var testIndex = 0; testIndex < totalTests; testIndex++)
+        {
+            var chapterTest = resolver.Tests[testIndex];
+            if (totalTests > 1)
+                LogInfo($"本节共 {totalTests} 份章节测试，开始处理第 {testIndex + 1}/{totalTests} 份");
             var retries = 0;
             while (true)
             {
@@ -225,15 +284,30 @@ public sealed class XxtRunner
 
                     if (_settings.RegionScreenshot && !_settings.RandomTest)
                     {
-                        if (!await AnswerChapterAsync(chapterTest, cancellationToken))
+                        if (!await AnswerChapterAsync(chapterTest, cancellationToken, () => usedLiveCaptions = true))
                             return false;
                         await Task.Delay(_settings.AiAnsweringInterval, cancellationToken);
                     }
                     else
                     {
+                        IReadOnlyList<XxtAudioTarget>? sharedAudios = null;
+                        string? sharedTranscript = null;
+                        if (_settings.EnableListeningTranscription && !_settings.RandomTest)
+                        {
+                            sharedAudios = await chapterTest.DiscoverSharedAudiosAsync(cancellationToken);
+                            if (sharedAudios.Count > 0)
+                            {
+                                sharedTranscript = await CaptureTranscriptsAsync(sharedAudios, "试卷共享音频", cancellationToken);
+                                if (sharedTranscript is null)
+                                    return false;
+                                usedLiveCaptions = true;
+                            }
+                        }
+
                         for (var index = 0; index < chapterTest.Questions.Count; index++)
                         {
-                            if (!await AnswerQuestionAsync(chapterTest.Questions[index], index + 1, cancellationToken))
+                            if (!await AnswerQuestionAsync(chapterTest.Questions[index], index + 1, cancellationToken,
+                                    sharedTranscript, () => usedLiveCaptions = true))
                                 return false;
                             if (!_settings.RandomTest)
                                 await Task.Delay(_settings.AiAnsweringInterval, cancellationToken);
@@ -268,20 +342,23 @@ public sealed class XxtRunner
                     var submitted = await resolver.ConfirmTestSubmissionAsync(cancellationToken);
                     if (submitted)
                     {
-                        LogInfo("已确认提交，正在检查提交结果...");
                         submitted = await chapterTest.WaitForSubmissionAsync(cancellationToken);
                     }
                     if (!submitted)
                     {
-                        if (!_settings.RandomTest || retries >= 5)
+                        var maxRetries = _settings.RandomTest ? MaxRandomRetries : MaxAiRetries;
+                        if (retries >= maxRetries)
                         {
                             LogError(_settings.RandomTest
-                                ? "随机答题重做 5 次后仍未达到及格线，已停止，请手动检查测试"
-                                : "章节测试未达到及格线，已停止，请手动检查测试");
+                                ? $"随机答题重做 {maxRetries} 次后仍未达到及格线，已停止，请手动检查测试"
+                                : $"AI 答题重做 {maxRetries} 次后仍未达到及格线，已停止，请手动检查测试");
                             return false;
                         }
                         await chapterTest.ConfirmRetryAsync(cancellationToken);
-                        LogInfo($"未达到及格线，正在重新随机答题（第 {++retries}/5 次重做）");
+                        retries++;
+                        LogInfo(_settings.RandomTest
+                            ? $"未达到及格线，正在重新随机答题（第 {retries}/{maxRetries} 次重做）"
+                            : $"未达到及格线，正在让 AI 重新答题（第 {retries}/{maxRetries} 次重做，已答对的题保留原答案）");
                         await Task.Delay(500, cancellationToken);
                         continue;
                     }
@@ -302,6 +379,15 @@ public sealed class XxtRunner
                 }
             }
         }
+        }
+        finally
+        {
+            if (usedLiveCaptions && _settings.AutoStopLiveCaptionsAfterTest && _liveCaptionsService is not null)
+            {
+                try { await _liveCaptionsService.StopAsync(closeProcess: true); }
+                catch { }
+            }
+        }
 
         return true;
     }
@@ -309,17 +395,41 @@ public sealed class XxtRunner
     private async Task<bool> AnswerQuestionAsync(
         XxtQuestion question,
         int questionIndex,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? sharedTranscript = null,
+        Action? markUsedLiveCaptions = null)
     {
         if (_settings.RandomTest)
             return await FillRandomQuestionAsync(question, questionIndex, cancellationToken, prepare: true);
         await question.LoadAnswersAsync(cancellationToken);
 
         if (question.IsFillInBlank && question.BlankCount == 0)
-            return DisableAutoTest("已识别为填空题，但未找到可填写的答题框，已关闭自动答题");
+            return await DisableAutoTestWithPageAsync("已识别为填空题，但未找到可填写的答题框，已关闭自动答题", cancellationToken);
 
         if (!question.IsFillInBlank && !question.IsTextAnswer && question.Answers.Count == 0)
-            return DisableAutoTest($"题型 {question.QuestionType ?? "未知"} 未识别到支持的答题控件，请手动处理，已关闭自动答题");
+            return await DisableAutoTestWithPageAsync($"题型 {question.QuestionType ?? "未知"} 未识别到支持的答题控件，请手动处理，已关闭自动答题", cancellationToken);
+
+        if (question.CanKeepPreviousAnswer)
+        {
+            LogInfo($"第 {DisplayNumber(question, questionIndex)} 题上次已答对，保留原答案（{string.Join(string.Empty, question.PreviousSelection)}）");
+            return true;
+        }
+
+        string? questionListeningTranscript = null;
+        if (_settings.EnableListeningTranscription)
+        {
+            var questionAudios = await question.DiscoverAudiosAsync(cancellationToken);
+            if (questionAudios.Count > 0)
+            {
+                questionListeningTranscript = await CaptureTranscriptsAsync(
+                    questionAudios,
+                    $"第 {DisplayNumber(question, questionIndex)} 题听力音频",
+                    cancellationToken);
+                if (questionListeningTranscript is null)
+                    return false;
+                markUsedLiveCaptions?.Invoke();
+            }
+        }
 
         byte[] image;
         try
@@ -341,6 +451,13 @@ public sealed class XxtRunner
         {
             return DisableAutoTest("OCR 识图异常，已关闭自动答题并结束刷课");
         }
+
+        var combinedListening = CombineListeningTranscripts(sharedTranscript, questionListeningTranscript);
+        if (!string.IsNullOrWhiteSpace(combinedListening))
+            questionText += $"\n\n[听力音频识别文本]\n{combinedListening}";
+
+        if (question.RetryHint is { } hint)
+            questionText += "\n" + hint;
 
         var answer = question.IsTextAnswer
             ? await _aiControlService.GetTextAnswer(questionText)
@@ -371,33 +488,67 @@ public sealed class XxtRunner
             return true;
         }
 
-        var selectedCount = 0;
-        foreach (var option in question.Answers)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!AnswerMatcher.SelectsOption(answer, option.Marker, option.Text))
-                continue;
-
-            await option.Target.ClickAsync();
-            selectedCount++;
-        }
-
-        return selectedCount > 0 ||
+        var selected = await question.SelectOptionsAsync(
+            option => AnswerMatcher.SelectsOption(answer, option.Marker, option.Text), cancellationToken);
+        return selected ||
                DisableAutoTest("AI 返回的答案无法匹配任何选项，已关闭自动答题");
     }
 
-    private async Task<bool> AnswerChapterAsync(XxtChapterTest chapterTest, CancellationToken cancellationToken)
+    private static string DisplayNumber(XxtQuestion question, int questionIndex)
+    {
+        var number = Regex.Match(question.Number, @"^\s*(?:第\s*)?(\d+)");
+        return number.Success ? number.Groups[1].Value : questionIndex.ToString();
+    }
+
+    private async Task<bool> AnswerChapterAsync(
+        XxtChapterTest chapterTest,
+        CancellationToken cancellationToken,
+        Action? markUsedLiveCaptions = null)
     {
         var specs = new List<ChapterQuestionSpec>();
+        var listeningSections = new List<string>();
         foreach (var question in chapterTest.Questions)
         {
             await question.LoadAnswersAsync(cancellationToken);
             if ((question.IsFillInBlank && question.BlankCount == 0) ||
                 (question.IsTextAnswer && question.TextAnswerInputCount != 1) ||
                 (!question.IsFillInBlank && !question.IsTextAnswer && question.Answers.Count == 0))
-                return DisableAutoTest($"区域截图发现第 {specs.Count + 1} 题的题型或答题控件不受支持，已停止答题");
+                return await DisableAutoTestWithPageAsync($"区域截图发现第 {specs.Count + 1} 题的题型或答题控件不受支持，已停止答题", cancellationToken);
             specs.Add(new ChapterQuestionSpec(specs.Count + 1, question.Number, question.BlankCount,
-                question.AllowsMultipleAnswers, question.Answers.Select(option => option.Marker).ToArray(), question.IsTextAnswer));
+                question.AllowsMultipleAnswers, question.Answers.Select(option => option.Marker).ToArray(), question.IsTextAnswer,
+                question.PreviousAttemptCorrect is not null && question.PreviousSelection.Count > 0 ? question.PreviousSelection : null,
+                question.PreviousAttemptCorrect));
+        }
+
+        if (_settings.EnableListeningTranscription)
+        {
+            var sharedAudios = await chapterTest.DiscoverSharedAudiosAsync(cancellationToken);
+            if (sharedAudios.Count > 0)
+            {
+                var shared = await CaptureTranscriptsAsync(sharedAudios, "试卷共享音频", cancellationToken);
+                if (shared is null)
+                    return false;
+                markUsedLiveCaptions?.Invoke();
+                listeningSections.Add($"共享听力材料：\n{shared}");
+            }
+
+            for (var index = 0; index < chapterTest.Questions.Count; index++)
+            {
+                var question = chapterTest.Questions[index];
+                if (question.CanKeepPreviousAnswer)
+                    continue;
+                var audios = await question.DiscoverAudiosAsync(cancellationToken);
+                if (audios.Count == 0)
+                    continue;
+                var transcript = await CaptureTranscriptsAsync(
+                    audios,
+                    $"第 {DisplayNumber(question, index + 1)} 题听力音频",
+                    cancellationToken);
+                if (transcript is null)
+                    return false;
+                markUsedLiveCaptions?.Invoke();
+                listeningSections.Add($"第 {index + 1} 题音频：\n{transcript}");
+            }
         }
 
         LogInfo($"区域截图：一次识别并回答 {specs.Count} 道学习通章节测试题");
@@ -405,9 +556,14 @@ public sealed class XxtRunner
         var text = await _ocrService.RecognizeAsync(image, cancellationToken);
         if (string.IsNullOrWhiteSpace(text))
             return DisableAutoTest("章节测试区域 OCR 识别失败，已关闭自动答题");
+        if (listeningSections.Count > 0)
+            text += "\n\n[听力音频识别文本]\n" + string.Join("\n\n", listeningSections);
         var response = await _aiControlService.GetChapterAnswers(text, specs);
 
         cancellationToken.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(response))
+            return DisableAutoTest("AI 配置或请求异常，未获取到答案（请检查 API Key、接口地址和模型名），已关闭自动答题");
+
         if (!ChapterAnswerParser.TryParse(response, specs, out var answers))
             return DisableAutoTest("整份试卷答案格式、题号、选项或空数不匹配，未填写或提交，已关闭自动答题");
 
@@ -415,19 +571,18 @@ public sealed class XxtRunner
         {
             var question = chapterTest.Questions[index];
             var values = answers[index + 1];
+            if (question.CanKeepPreviousAnswer)
+            {
+                LogInfo($"第 {DisplayNumber(question, index + 1)} 题上次已答对，保留原答案（{string.Join(string.Empty, question.PreviousSelection)}）");
+                continue;
+            }
             LogInfo(AnswerLogFormatter.Format(question.Number, index + 1, values, question.IsFillInBlank));
             if (question.IsTextAnswer)
                 await question.FillTextAnswerAsync(values[0], cancellationToken);
             else if (question.IsFillInBlank)
                 await question.FillBlanksAsync(values, cancellationToken);
-            else
-            {
-                foreach (var option in question.Answers.Where(option => values.Contains(option.Marker)))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    await option.Target.ClickAsync();
-                }
-            }
+            else if (!await question.SelectOptionsAsync(option => values.Contains(option.Marker), cancellationToken))
+                return DisableAutoTest("AI 返回的答案无法匹配任何选项，已关闭自动答题");
         }
         LogInfo($"已批量填写 {specs.Count} 道题");
         return true;
@@ -452,10 +607,100 @@ public sealed class XxtRunner
         }
     }
 
+    private async Task<string?> CaptureTranscriptsAsync(
+        IReadOnlyList<XxtAudioTarget> audios,
+        string label,
+        CancellationToken cancellationToken)
+    {
+        if (_liveCaptionsService is null)
+        {
+            DisableAutoTest("已检测到听力音频，但实时字幕服务未初始化，已停止自动答题");
+            return null;
+        }
+
+        var env = _liveCaptionsService.CheckEnvironment();
+        if (!env.IsSupported)
+        {
+            DisableAutoTest($"已检测到听力音频，但当前环境不支持实时字幕：{env.UnsupportedReason}");
+            return null;
+        }
+
+        var parts = new List<string>(audios.Count);
+        for (var i = 0; i < audios.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var target = audios[i];
+            var itemLabel = audios.Count > 1 ? $"{label}（{i + 1}/{audios.Count}）" : label;
+            if (!string.IsNullOrWhiteSpace(target.DisplayName))
+                itemLabel += $" {target.DisplayName}";
+
+            LogInfo($"开始播放并监听：{itemLabel}");
+            var options = new XxtAudioPlaybackOptions(
+                ForTranscription: true,
+                IsMuted: false,
+                PlaybackRate: 1.0,
+                TryFinish: false);
+
+            LiveCaptionsCaptureResult capture;
+            try
+            {
+                capture = await _liveCaptionsService.CaptureDuringAsync(
+                    async ct =>
+                    {
+                        var ended = await XxtAudioPlayer.PlayToEndAsync(
+                            target,
+                            options,
+                            ct,
+                            handlePopups: () => _overlayInterceptor.TryDismissVisibleOverlaysAsync(_page, ct),
+                            onPlaybackStalled: () => _overlayInterceptor.TryDiscoverAndDismissAsync(_page, "学习通听力停滞", ct));
+                        if (!ended)
+                            throw new TimeoutException($"播放 {itemLabel} 超时，未能等待音频结束。");
+                    },
+                    _settings.LiveCaptionsTailDelayMs,
+                    _settings.HideLiveCaptionsWindow,
+                    cancellationToken);
+            }
+            catch (Exception ex) when (ex is TimeoutException or InvalidOperationException)
+            {
+                DisableAutoTest($"听力音频播放失败：{ex.Message}");
+                return null;
+            }
+
+            if (!capture.Success || string.IsNullOrWhiteSpace(capture.Transcript))
+            {
+                DisableAutoTest(capture.ErrorMessage ?? $"未能捕获 {itemLabel} 的实时字幕，已停止自动答题");
+                return null;
+            }
+
+            parts.Add(capture.Transcript.Trim());
+        }
+
+        var combined = string.Join("\n", parts);
+        var wordCount = combined.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+        LogInfo($"{label}识别完成，共提取 {wordCount} 个词，已附带发送给 AI 作答");
+        return combined;
+    }
+
+    private static string? CombineListeningTranscripts(string? shared, string? questionSpecific)
+    {
+        if (string.IsNullOrWhiteSpace(shared))
+            return string.IsNullOrWhiteSpace(questionSpecific) ? null : questionSpecific.Trim();
+        if (string.IsNullOrWhiteSpace(questionSpecific))
+            return shared.Trim();
+        return $"共享音频：\n{shared.Trim()}\n\n本题音频：\n{questionSpecific.Trim()}";
+    }
+
     private bool DisableAutoTest(string message)
     {
         _settings.AutoTest = false;
         LogError(message);
+        return false;
+    }
+
+    private async Task<bool> DisableAutoTestWithPageAsync(string message, CancellationToken cancellationToken)
+    {
+        _settings.AutoTest = false;
+        await LogErrorWithPageAsync(message, cancellationToken: cancellationToken);
         return false;
     }
 

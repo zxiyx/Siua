@@ -34,9 +34,14 @@ public class LogService:ILogService
     public void AddLog(string message)
     {
         if (message.StartsWith("[Browser]", StringComparison.Ordinal))
-            AddLog(LogLevel.Browser, "Browser", message);
+        {
+            var cleaned = message["[Browser]".Length..].TrimStart();
+            AddLog(LogLevel.Browser, "Browser", cleaned);
+        }
         else
+        {
             AddLog(LogLevel.Info, "App", message);
+        }
     }
     
     public void AddLog(LogLevel level, string source, string message)

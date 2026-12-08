@@ -368,10 +368,25 @@
 
             <Border Classes="tui-divider"/>
 
+            <ctrl:TuiSettingRow Margin="20,14" Title="英语听力实时字幕" Description="{Binding ListeningTranscriptionDescription}">
+              <ctrl:TuiSwitch IsChecked="{Binding Settings.EnableListeningTranscription}"
+                              IsEnabled="{Binding IsLiveCaptionsSupported}"/>
+            </ctrl:TuiSettingRow>
+
+            <Border Classes="tui-divider"/>
+
             <ctrl:TuiSettingRow Margin="20,14" Title="Pix2Text 识图服务" Description="在独立页面管理运行环境、版本下载与服务启停">
               <Button Classes="tui-btn outline compact"
                       Content="管理环境"
                       Command="{Binding NavigateToPix2TextCommand}"/>
+            </ctrl:TuiSettingRow>
+
+            <Border Classes="tui-divider"/>
+
+            <ctrl:TuiSettingRow Margin="20,14" Title="实时字幕服务" Description="在独立页面检测 Win11 环境、配置窗口隐藏与测试识别">
+              <Button Classes="tui-btn outline compact"
+                      Content="管理环境"
+                      Command="{Binding NavigateToLiveCaptionsCommand}"/>
             </ctrl:TuiSettingRow>
           </StackPanel>
         </Border>

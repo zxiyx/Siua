@@ -34,14 +34,15 @@ public partial class MainViewModel : ViewModelBase
         new("accounts", "账号管理", MaterialIconKind.AccountOutline),
         new("ai", "AI 模型", MaterialIconKind.RobotOutline),
         new("pix2text", "Pix2Text", MaterialIconKind.CubeOutline),
+        new("livecaptions", "实时字幕", MaterialIconKind.ClosedCaptionOutline),
         new("settings", "常规设置", MaterialIconKind.CogOutline),
         new("advanced", "高级设置", MaterialIconKind.TuneVariant),
         new("about", "关于", MaterialIconKind.InformationOutline)
     ];
 
     public NavigationEntry[] PrimaryNavigation => Navigation[..2];
-    public NavigationEntry[] ConfigNavigation => Navigation[2..8];
-    public NavigationEntry AboutNavigation => Navigation[8];
+    public NavigationEntry[] ConfigNavigation => Navigation[2..9];
+    public NavigationEntry AboutNavigation => Navigation[9];
     public string ActivePageTitle => SelectedNavigation?.Title ?? "开始刷课";
 
     [ObservableProperty]
@@ -120,7 +121,7 @@ public partial class MainViewModel : ViewModelBase
         if (settingsVm is not null)
             settingsVm.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(SettingsViewModel.ActiveSubPage)) SyncNavigation(); };
         SyncNavigation();
-        _log.AddLog("Run Successfully !");
+        _log.AddLog("程序已就绪");
     }
 
     partial void OnSelectedNavigationChanged(NavigationEntry? value)
@@ -134,6 +135,7 @@ public partial class MainViewModel : ViewModelBase
             if (value.Key == "start") ActivePage = Pages.OfType<StartViewModel>().FirstOrDefault();
             else if (value.Key == "logs") ActivePage = Pages.OfType<LogViewModel>().FirstOrDefault();
             else if (value.Key == "pix2text") ActivePage = Pages.OfType<Pix2TextViewModel>().FirstOrDefault();
+            else if (value.Key == "livecaptions") ActivePage = Pages.OfType<LiveCaptionsViewModel>().FirstOrDefault();
             else if (value.Key == "advanced") ActivePage = Pages.OfType<AdvancedSettingsViewModel>().FirstOrDefault();
             else if (value.Key == "about") ActivePage = Pages.OfType<AboutViewModel>().FirstOrDefault();
             else if (Pages.OfType<SettingsViewModel>().FirstOrDefault() is { } settings)
@@ -192,6 +194,7 @@ public partial class MainViewModel : ViewModelBase
             StartViewModel => "start",
             LogViewModel => "logs",
             Pix2TextViewModel => "pix2text",
+            LiveCaptionsViewModel => "livecaptions",
             AdvancedSettingsViewModel => "advanced",
             AboutViewModel => "about",
             SettingsViewModel s => s.ActiveSubPage switch

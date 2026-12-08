@@ -54,6 +54,10 @@ public partial class GlobalSettings : ObservableObject, IDisposable
     [ObservableProperty] private bool _regionScreenshot;
     [ObservableProperty] private bool _autoTest;
     [ObservableProperty] private bool _randomTest;
+    [ObservableProperty] private bool _enableListeningTranscription;
+    [ObservableProperty] private bool _hideLiveCaptionsWindow = true;
+    [ObservableProperty] private int _liveCaptionsTailDelayMs = 2000;
+    [ObservableProperty] private bool _autoStopLiveCaptionsAfterTest;
     [ObservableProperty] private bool _useChinaMirrorAcceleration = true;
     [ObservableProperty] private string _proxyUrl = string.Empty;
     [ObservableProperty] private string _proxyPort = string.Empty;
@@ -314,6 +318,10 @@ public partial class GlobalSettings : ObservableObject, IDisposable
         RegionScreenshot = RegionScreenshot,
         AutoTest = AutoTest,
         RandomTest = RandomTest,
+        EnableListeningTranscription = EnableListeningTranscription,
+        HideLiveCaptionsWindow = HideLiveCaptionsWindow,
+        LiveCaptionsTailDelayMs = Math.Clamp(LiveCaptionsTailDelayMs, 500, 15000),
+        AutoStopLiveCaptionsAfterTest = AutoStopLiveCaptionsAfterTest,
         UseChinaMirrorAcceleration = UseChinaMirrorAcceleration,
         ProxyUrl = ProxyUrl,
         ProxyPort = ProxyPort,
@@ -388,6 +396,12 @@ public partial class GlobalSettings : ObservableObject, IDisposable
         RegionScreenshot = snapshot.RegionScreenshot;
         AutoTest = snapshot.AutoTest;
         RandomTest = snapshot.RandomTest;
+        EnableListeningTranscription = snapshot.EnableListeningTranscription;
+        HideLiveCaptionsWindow = snapshot.HideLiveCaptionsWindow;
+        LiveCaptionsTailDelayMs = snapshot.LiveCaptionsTailDelayMs is >= 500 and <= 15000
+            ? snapshot.LiveCaptionsTailDelayMs
+            : Math.Clamp(snapshot.LiveCaptionsTailDelayMs <= 0 ? 2000 : snapshot.LiveCaptionsTailDelayMs, 500, 15000);
+        AutoStopLiveCaptionsAfterTest = snapshot.AutoStopLiveCaptionsAfterTest;
         UseChinaMirrorAcceleration = snapshot.UseChinaMirrorAcceleration;
         ProxyUrl = snapshot.ProxyUrl ?? string.Empty;
         ProxyPort = snapshot.ProxyPort ?? string.Empty;

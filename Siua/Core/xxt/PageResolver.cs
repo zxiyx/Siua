@@ -21,6 +21,7 @@ public sealed class XxtPageResolver
     private readonly GlobalSettings _settings;
     private readonly ILogService _logService;
     private readonly List<XxtVideo> _videos = [];
+    private readonly List<XxtAudio> _audios = [];
     private readonly List<XxtChapterTest> _tests = [];
     private readonly List<XxtDocument> _docs = [];
     private IFrame? _mainFrame;
@@ -36,20 +37,22 @@ public sealed class XxtPageResolver
     }
 
     public IReadOnlyList<XxtVideo> Videos => _videos;
+    public IReadOnlyList<XxtAudio> Audios => _audios;
     public IReadOnlyList<XxtDocument> Docs => _docs;
     public IReadOnlyList<XxtChapterTest> Tests => _tests;
     public bool HasVideo => _videos.Count > 0;
+    public bool HasAudio => _audios.Count > 0;
     public bool HasTest => _tests.Count > 0;
     public bool HasDoc => _docs.Count > 0;
     public bool HasResolutionErrors { get; private set; }
 
     internal IFrame MainFrame => _mainFrame ?? throw new InvalidOperationException("章节尚未加载。");
 
-    public async Task<bool> WaitLoadingAsync(CancellationToken cancellationToken = default)
+    public async Task<bool> WaitLoadingAsync(CancellationToken cancellationToken = default, int timeout = 30_000)
     {
         try
         {
-            _mainFrame = await WaitForStableChapterAsync(cancellationToken, 30_000);
+            _mainFrame = await WaitForStableChapterAsync(cancellationToken, timeout);
             return true;
         }
         catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
@@ -72,6 +75,7 @@ public sealed class XxtPageResolver
     public async Task ResolvePageAsync(CancellationToken cancellationToken = default)
     {
         _videos.Clear();
+        _audios.Clear();
         _docs.Clear();
         _tests.Clear();
         HasResolutionErrors = false;
@@ -111,6 +115,17 @@ public sealed class XxtPageResolver
                 if (module == "work" || jobId?.StartsWith("work-", StringComparison.OrdinalIgnoreCase) == true)
                 {
                     _tests.Add(new XxtChapterTest(container));
+                    continue;
+                }
+
+                var iframeClass = await iframe.GetAttributeAsync("class") ?? string.Empty;
+                if (module is "insertaudio" or "audio" ||
+                    iframeClass.Contains("ans-insertaudio", StringComparison.OrdinalIgnoreCase))
+                {
+                    var audioName = await container.GetAttributeAsync("aria-label")
+                        ?? await iframe.GetAttributeAsync("name")
+                        ?? string.Empty;
+                    _audios.Add(new XxtAudio(container, _settings, audioName));
                     continue;
                 }
 
@@ -283,7 +298,6 @@ public sealed class XxtPageResolver
         var previousFrame = _mainFrame;
         var previousUrl = previousFrame?.Url;
         cancellationToken.ThrowIfCancellationRequested();
-        _logService.AddLog(LogLevel.Info, "Xxt", "准备进入下一节...");
         beforeNavigation?.Invoke();
         await nextButton.ClickAsync(new LocatorClickOptions { Timeout = timeout });
         await CloseChapterNoticeAsync();
@@ -360,6 +374,14 @@ public sealed class XxtPageResolver
                 lastFrames = null;
                 await Task.Delay(100, cancellationToken);
             }
+            if (previousFrame is null &&
+                Uri.TryCreate(_page.Url, UriKind.Absolute, out var currentUri) &&
+                currentUri.AbsolutePath.EndsWith("/mycourse/stu", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new TimeoutException(
+                    "当前位于学习通课程首页（/mycourse/stu），未进入章节学习页；请点进具体章节后再复制课程地址，或在浏览器中手动进入章节页面。");
+            }
+
             throw new TimeoutException(previousFrame is null
                 ? "章节内容未在限定时间内完成加载，请检查当前页面。"
                 : "已点击下一节，但章节内容未完成切换；已停止以避免重复处理旧章节。");

@@ -28,6 +28,7 @@ public sealed class CoreService : ICoreService
     private readonly GlobalSettings _settings;
     private readonly Pix2TextService _ocrService;
     private readonly AiControlService _aiControlService;
+    private readonly ILiveCaptionsService? _liveCaptionsService;
     private readonly ActiveBrowserRegistry _browserRegistry;
     private readonly string _taskLabel;
     private readonly string _sessionId = Guid.NewGuid().ToString("N");
@@ -57,12 +58,14 @@ public sealed class CoreService : ICoreService
         Pix2TextService pix2TextService,
         AiControlService aiControlService,
         ActiveBrowserRegistry? browserRegistry = null,
-        string? taskLabel = null)
+        string? taskLabel = null,
+        ILiveCaptionsService? liveCaptionsService = null)
     {
         _logService = logService;
         _settings = settings;
         _ocrService = pix2TextService;
         _aiControlService = aiControlService;
+        _liveCaptionsService = liveCaptionsService;
         _browserRegistry = browserRegistry ?? ActiveBrowserRegistry.Default;
         _taskLabel = taskLabel ?? string.Empty;
     }
@@ -199,7 +202,7 @@ public sealed class CoreService : ICoreService
         {
             await PageErrorDiagnostics.ReportErrorAsync(
                 _page, _settings, _logService, "Browser", $"浏览器启动失败：{exception}", exception, platform);
-            HandleSessionEnded("浏览器已关闭或连接中断，任务已终止");
+            HandleSessionEnded("浏览器已关闭或连接中断，任务已终止", logReason: false);
             return false;
         }
         catch (Exception exception)
@@ -215,7 +218,9 @@ public sealed class CoreService : ICoreService
         }
     }
 
-    public async Task SaveLoginStateAsync()
+    public Task SaveLoginStateAsync() => SaveLoginStateAsync(quiet: false);
+
+    public async Task SaveLoginStateAsync(bool quiet)
     {
         var page = _page;
         var account = _loginAccount;
@@ -224,10 +229,14 @@ public sealed class CoreService : ICoreService
         {
             var state = await page.Context.StorageStateAsync();
             if (!ReferenceEquals(page, _page) || !IsSessionActive) return;
-            if (_settings.LoginStates.Save(account, _loginEpoch, ref _loginVersion, state))
+            if (_settings.LoginStates.Save(account, _loginEpoch, ref _loginVersion, state) && !quiet)
                 _logService.AddLog("登录状态已在本机加密保存");
         }
-        catch { _logService.AddLog("登录状态保存失败，本次任务继续运行；下次可能需要重新登录"); }
+        catch
+        {
+            if (!quiet)
+                _logService.AddLog("登录状态保存失败，本次任务继续运行；下次可能需要重新登录");
+        }
     }
 
     public bool IsSessionActive =>
@@ -296,7 +305,7 @@ public sealed class CoreService : ICoreService
         catch (PlaywrightException exception) when (!IsSessionActive)
         {
             _logService.AddLog(LogLevel.Error, "Browser", $"浏览器连接已中断：{exception}");
-            HandleSessionEnded("浏览器连接已中断，任务已终止");
+            HandleSessionEnded("浏览器连接已中断，任务已终止", logReason: false);
         }
         catch (Exception exception)
         {
@@ -332,7 +341,8 @@ public sealed class CoreService : ICoreService
                 _settings,
                 _logService,
                 _ocrService,
-                _aiControlService);
+                _aiControlService,
+                _liveCaptionsService);
             var more = await _xxtRunner.RunAsync(cancellationToken);
             CompletedSuccessfully = _xxtRunner.CompletedSuccessfully;
             return more && IsSessionActive;
@@ -344,7 +354,7 @@ public sealed class CoreService : ICoreService
         catch (PlaywrightException exception) when (!IsSessionActive)
         {
             _logService.AddLog(LogLevel.Error, "Browser", $"浏览器连接已中断：{exception}");
-            HandleSessionEnded("浏览器连接已中断，任务已终止");
+            HandleSessionEnded("浏览器连接已中断，任务已终止", logReason: false);
             return false;
         }
         catch (Exception exception)
@@ -449,16 +459,16 @@ public sealed class CoreService : ICoreService
         };
     }
 
-    private void HandleSessionEnded(string reason)
+    private void HandleSessionEnded(string reason, bool logReason = true)
     {
         var session = _sessionCts;
         if (session is not null)
         {
-            HandleSessionEnded(session, reason);
+            HandleSessionEnded(session, reason, logReason);
         }
     }
 
-    private void HandleSessionEnded(CancellationTokenSource session, string reason)
+    private void HandleSessionEnded(CancellationTokenSource session, string reason, bool logReason = true)
     {
         if (!ReferenceEquals(_sessionCts, session))
         {
@@ -477,7 +487,8 @@ public sealed class CoreService : ICoreService
         StopLoginHeartbeat();
         _browserRegistry.Unregister(_sessionId);
         if (Volatile.Read(ref _isDisposing) == 0 &&
-            Interlocked.Exchange(ref _sessionEnded, 1) == 0)
+            Interlocked.Exchange(ref _sessionEnded, 1) == 0 &&
+            logReason)
         {
             _logService.AddLog(reason);
         }
@@ -506,7 +517,7 @@ public sealed class CoreService : ICoreService
                 var page = _page;
                 if (page is null || !RequiresLoginRecovery(page.Url))
                 {
-                    await SaveLoginStateAsync();
+                    await SaveLoginStateAsync(quiet: true);
                     continue;
                 }
 
@@ -556,7 +567,7 @@ public sealed class CoreService : ICoreService
             }
             catch (Exception exception)
             {
-                _logService.AddLog(LogLevel.Error, "Browser", $"[心跳] 检测异常：{exception}");
+                _logService.AddLog(LogLevel.Error, "Browser", $"登录心跳检测异常：{exception}");
             }
         }
     }
@@ -607,7 +618,7 @@ public sealed class CoreService : ICoreService
             catch (Exception exception) when (exception is UnauthorizedAccessException or SecurityException or IOException)
             {
                 // 单个关联无法读取时仍继续尝试其它关联和安装路径。
-                _logService.AddLog(LogLevel.Error, "Browser", $"[注册表] 浏览器关联读取失败（{path}）：{exception}");
+                _logService.AddLog(LogLevel.Error, "Browser", $"浏览器注册表读取失败（{path}）：{exception}");
                 return null;
             }
         }

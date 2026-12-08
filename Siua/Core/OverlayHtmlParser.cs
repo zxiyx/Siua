@@ -84,7 +84,11 @@ public static partial class OverlayHtmlParser
                      "OCR 识别异常",
                      "未保存密码",
                      "登录状态",
-                     "地址无效"
+                     "地址无效",
+                     "课程首页（/mycourse/stu）",
+                     "未识别到支持的答题控件",
+                     "题型或答题控件不受支持",
+                     "未找到可填写的答题框"
                  })
         {
             if (combined.Contains(nonOverlay, StringComparison.OrdinalIgnoreCase))

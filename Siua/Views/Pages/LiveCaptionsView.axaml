@@ -1,0 +1,225 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Siua.ViewModels"
+             xmlns:ctrl="using:Siua.Controls"
+             xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Siua.Views.Pages.LiveCaptionsView"
+             x:DataType="vm:LiveCaptionsViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="32,4,32,28" Spacing="16">
+      <!-- Page Header -->
+      <ctrl:TuiPageHeader Title="实时字幕"
+                          Subtitle="基于 Windows 11 Live Captions 识别学习通英语听力">
+        <Button Classes="tui-btn outline compact"
+                Command="{Binding RefreshEnvironmentCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <icons:MaterialIcon Kind="Refresh" Width="15" Height="15" VerticalAlignment="Center"/>
+            <TextBlock Text="刷新" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+      </ctrl:TuiPageHeader>
+
+      <!-- Unsupported OS Notice -->
+      <ctrl:TuiBanner IsVisible="{Binding IsUnsupported}"
+                      Severity="Error"
+                      Message="{Binding UnsupportedReason}"/>
+
+      <!-- Error Notice -->
+      <ctrl:TuiBanner IsVisible="{Binding HasErrorMessage}"
+                      Severity="Error"
+                      Message="{Binding ErrorMessage}"/>
+
+      <!-- Section 1: Runtime Environment -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <TextBlock Text="运行环境"
+                     Classes="section-title"
+                     Margin="20,16,20,12"/>
+
+          <Border Classes="tui-divider"/>
+
+          <!-- Row 1: OS Check -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
+            <StackPanel Spacing="4" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="{Binding OsDisplayText}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Border Classes="tui-badge"
+                        Classes.success="{Binding IsSupported}"
+                        Classes.danger="{Binding IsUnsupported}"
+                        VerticalAlignment="Center">
+                  <TextBlock Text="{Binding OsBadgeText}"
+                             Classes="badge-text"
+                             Classes.success="{Binding IsSupported}"
+                             Classes.danger="{Binding IsUnsupported}"
+                             FontSize="11"/>
+                </Border>
+              </StackPanel>
+              <TextBlock Text="{Binding OsSubtitle}" Classes="muted"/>
+            </StackPanel>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <!-- Row 2: LiveCaptions.exe & UIA -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
+            <StackPanel Spacing="4" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Windows Live Captions 组件" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Border Classes="tui-badge"
+                        Classes.success="{Binding IsRunning}"
+                        VerticalAlignment="Center">
+                  <TextBlock Text="{Binding ComponentBadgeText}"
+                             Classes="badge-text"
+                             Classes.success="{Binding IsRunning}"
+                             FontSize="11"/>
+                </Border>
+              </StackPanel>
+              <TextBlock Text="{Binding ComponentSubtitle}" Classes="muted"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button Classes="tui-btn compact"
+                      Command="{Binding StartListeningCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <icons:MaterialIcon Kind="PlayOutline" Width="14" Height="14" VerticalAlignment="Center"/>
+                  <TextBlock Text="启动监听" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="tui-btn outline compact"
+                      Command="{Binding StopListeningCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <icons:MaterialIcon Kind="Stop" Width="14" Height="14" VerticalAlignment="Center"/>
+                  <TextBlock Text="停止" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <!-- Row 3: Speech Pack & System Settings -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
+            <StackPanel Spacing="4" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="系统语音包与窗口控制" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Border Classes="tui-badge"
+                        Classes.success="{Binding IsCaptionElementReady}"
+                        VerticalAlignment="Center">
+                  <TextBlock Text="{Binding CaptionStateBadgeText}"
+                             Classes="badge-text"
+                             Classes.success="{Binding IsCaptionElementReady}"
+                             FontSize="11"/>
+                </Border>
+              </StackPanel>
+              <TextBlock Text="无需额外安装 Python 或本地模型；首次使用请在系统字幕设置中下载英语离线语音包"
+                         Classes="muted"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button Classes="tui-btn outline compact"
+                      Command="{Binding ShowWindowCommand}"
+                      ToolTip.Tip="将隐藏到屏幕外的系统字幕窗口拉回屏幕内">
+                <TextBlock Text="显示字幕窗"/>
+              </Button>
+              <Button Classes="tui-btn outline compact"
+                      Command="{Binding OpenWindowsCaptionSettingsCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <icons:MaterialIcon Kind="OpenInNew" Width="13" Height="13" VerticalAlignment="Center"/>
+                  <TextBlock Text="系统设置" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Section 2: Capture Settings -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <TextBlock Text="捕获设置"
+                     Classes="section-title"
+                     Margin="20,16,20,12"/>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="隐藏系统字幕窗口"
+                              Description="监听期间将系统字幕窗移出屏幕外且保留后台识别，避免遮挡课程页面">
+            <ctrl:TuiSwitch IsChecked="{Binding Settings.HideLiveCaptionsWindow}"/>
+          </ctrl:TuiSettingRow>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="句尾缓冲等待（ms）"
+                              Description="音频播放结束后额外等待系统字幕输出尾句的毫秒数（500 - 15000）">
+            <TextBox Width="110"
+                     Text="{Binding Settings.LiveCaptionsTailDelayMs}"
+                     TextAlignment="Center"/>
+          </ctrl:TuiSettingRow>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="答题后关闭系统字幕"
+                              Description="章节听力题全部提交后自动关闭系统实时字幕进程">
+            <ctrl:TuiSwitch IsChecked="{Binding Settings.AutoStopLiveCaptionsAfterTest}"/>
+          </ctrl:TuiSettingRow>
+        </StackPanel>
+      </Border>
+
+      <!-- Section 3: Live Test Preview -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="20,16,20,12">
+            <StackPanel Spacing="2" VerticalAlignment="Center">
+              <TextBlock Text="实时识别测试" Classes="section-title"/>
+              <TextBlock Text="播放任意英文音频，实时查看拦截到的系统字幕文本" Classes="muted"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button Classes="tui-btn primary compact"
+                      Content="{Binding TestButtonText}"
+                      Command="{Binding ToggleTestCaptureCommand}"/>
+              <Button Classes="tui-btn outline compact"
+                      Content="复制"
+                      Command="{Binding CopyTranscriptCommand}"/>
+              <Button Classes="tui-btn outline compact"
+                      Content="清空"
+                      Command="{Binding ClearTranscriptCommand}"/>
+            </StackPanel>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <Border Margin="20,16"
+                  Background="{DynamicResource TuiConsoleBg}"
+                  BorderBrush="{DynamicResource TuiConsoleBorder}"
+                  BorderThickness="1"
+                  CornerRadius="12"
+                  MinHeight="150"
+                  MaxHeight="240"
+                  Padding="16,12">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+              <Grid>
+                <SelectableTextBlock IsVisible="{Binding HasPreviewTranscript}"
+                                     Text="{Binding PreviewTranscript}"
+                                     Classes="mono"
+                                     FontSize="12.5"
+                                     LineHeight="20"
+                                     Foreground="#E6EAF2"
+                                     TextWrapping="Wrap"/>
+                <TextBlock IsVisible="{Binding !HasPreviewTranscript}"
+                           Text="[等待字幕] 点击「开始测试」后播放英文音频，识别结果将实时显示在这里。"
+                           Classes="mono"
+                           FontSize="12.5"
+                           Foreground="#7C849B"
+                           TextWrapping="Wrap"/>
+              </Grid>
+            </ScrollViewer>
+          </Border>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

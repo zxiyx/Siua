@@ -207,9 +207,6 @@ public static class PageErrorDiagnostics
 
         logService.AddLog(LogLevel.Error, source, detailBuilder.ToString());
 
-        if (!string.IsNullOrWhiteSpace(savedHtmlPath))
-            logService.AddLog(LogLevel.Info, source, $"报错页面完整 HTML 已保存：{savedHtmlPath}");
-
         OverlayRule? learnedRule = null;
         var alreadyKnown = false;
 

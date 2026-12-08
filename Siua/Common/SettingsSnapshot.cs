@@ -26,6 +26,10 @@ internal sealed class SettingsSnapshot
     public bool RegionScreenshot { get; set; }
     public bool AutoTest { get; set; }
     public bool RandomTest { get; set; }
+    public bool EnableListeningTranscription { get; set; }
+    public bool HideLiveCaptionsWindow { get; set; } = true;
+    public int LiveCaptionsTailDelayMs { get; set; } = 2000;
+    public bool AutoStopLiveCaptionsAfterTest { get; set; }
     public bool UseChinaMirrorAcceleration { get; set; } = true;
     public string ProxyUrl { get; set; } = string.Empty;
     public string ProxyPort { get; set; } = string.Empty;
