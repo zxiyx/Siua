@@ -730,6 +730,10 @@
     <Setter Property="Background" Value="{DynamicResource TuiFill}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource TuiBorder}"/>
   </Style>
+  <Style Selector="Button.tui-link-card.active">
+    <Setter Property="Background" Value="{DynamicResource TuiSurface}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource TuiBorderStrong}"/>
+  </Style>
 
   <!-- Accent Color Swatch Dots -->
   <Style Selector="Button.tui-swatch">
@@ -1092,5 +1096,27 @@
   <Style Selector="TextBox:disabled /template/ Border#PART_BorderElement">
     <Setter Property="Background" Value="{DynamicResource TuiRaised}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource TuiLine}"/>
+  </Style>
+
+  <!-- Inline Markdown Links -->
+  <Style Selector="Button.tui-md-link">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource TuiInfo}"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Margin" Value="0"/>
+    <Setter Property="MinHeight" Value="0"/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Content="{TemplateBinding Content}"
+                          TextElement.Foreground="{TemplateBinding Foreground}"/>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.tui-md-link:pointerover TextBlock">
+    <Setter Property="TextDecorations" Value="Underline"/>
   </Style>
 </Styles>

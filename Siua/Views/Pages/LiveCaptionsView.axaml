@@ -8,8 +8,8 @@
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="32,4,32,28" Spacing="16">
       <!-- Page Header -->
-      <ctrl:TuiPageHeader Title="实时字幕"
-                          Subtitle="基于 Windows 11 Live Captions 识别学习通英语听力">
+      <ctrl:TuiPageHeader Title="音频识别"
+                          Subtitle="配置学习通英语听力识别方案，支持浏览器实时字幕（Win10 / Win11）与 Win11 系统实时字幕">
         <Button Classes="tui-btn outline compact"
                 Command="{Binding RefreshEnvironmentCommand}">
           <StackPanel Orientation="Horizontal" Spacing="6">
@@ -29,7 +29,134 @@
                       Severity="Error"
                       Message="{Binding ErrorMessage}"/>
 
-      <!-- Section 1: Runtime Environment -->
+      <!-- 3-Step Readiness & Strategy Strip -->
+      <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+        <Border Grid.Column="0" Classes="tui-card" Padding="14,12">
+          <StackPanel Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="1. 环境兼容" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              <Border Classes="tui-badge"
+                      Classes.success="{Binding IsSupported}"
+                      Classes.danger="{Binding IsUnsupported}"
+                      VerticalAlignment="Center">
+                <TextBlock Text="{Binding OsBadgeText}"
+                           Classes="badge-text"
+                           Classes.success="{Binding IsSupported}"
+                           Classes.danger="{Binding IsUnsupported}"
+                           FontSize="11"/>
+              </Border>
+            </StackPanel>
+            <TextBlock Text="{Binding EnvReadyStatusText}" Classes="muted" FontSize="11.5"/>
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Column="1" Classes="tui-card" Padding="14,12">
+          <StackPanel Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="2. 字幕通道" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              <Border Classes="tui-badge"
+                      Classes.success="{Binding IsCaptionElementReady}"
+                      VerticalAlignment="Center">
+                <TextBlock Text="{Binding CaptionStateBadgeText}"
+                           Classes="badge-text"
+                           Classes.success="{Binding IsCaptionElementReady}"
+                           FontSize="11"/>
+              </Border>
+            </StackPanel>
+            <TextBlock Text="{Binding ChannelReadyStatusText}" Classes="muted" FontSize="11.5"/>
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Column="2" Classes="tui-card" Padding="14,12">
+          <StackPanel Spacing="6">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="3. 音量联动" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              <Border Classes="tui-badge info" VerticalAlignment="Center">
+                <TextBlock Text="自动调节" Classes="badge-text info" FontSize="11"/>
+              </Border>
+            </StackPanel>
+            <TextBlock Text="{Binding MuteStrategyStatusText}" Classes="muted" FontSize="11.5"/>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- Section 1: Provider Selection -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <TextBlock Text="识别方案"
+                     Classes="section-title"
+                     Margin="20,16,20,12"/>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="实时字幕拦截方案"
+                              Description="Win10 推荐使用浏览器实时字幕（Edge / Chrome / Chromium 内核）；Win11 也可使用系统自带 Live Captions">
+            <Border Classes="tui-segments">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <Button Classes="tui-seg"
+                        Classes.active="{Binding IsBrowserProvider}"
+                        Content="浏览器实时字幕（Win10/11）"
+                        Command="{Binding SelectProviderCommand}"
+                        CommandParameter="BrowserLiveCaption"/>
+                <Button Classes="tui-seg"
+                        Classes.active="{Binding IsWindows11Provider}"
+                        Content="Win11 系统实时字幕"
+                        Command="{Binding SelectProviderCommand}"
+                        CommandParameter="WindowsLiveCaptions"/>
+              </StackPanel>
+            </Border>
+          </ctrl:TuiSettingRow>
+
+          <StackPanel IsVisible="{Binding IsBrowserProvider}">
+            <Border Classes="tui-divider"/>
+
+            <ctrl:TuiSettingRow Margin="20,14"
+                                Title="目标浏览器内核"
+                                Description="筛选要拦截的浏览器实时字幕浮窗；Chromium 内核浏览器均可按 Chrome 规则识别">
+              <ComboBox Width="280"
+                        ItemsSource="{Binding BrowserTargetOptions}"
+                        SelectedItem="{Binding SelectedBrowserTargetOption}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AudioOptionItem">
+                    <TextBlock Text="{Binding DisplayName}"/>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </ctrl:TuiSettingRow>
+
+            <Border Classes="tui-divider"/>
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
+              <StackPanel Spacing="3" VerticalAlignment="Center">
+                <TextBlock Text="一键打开浏览器实时字幕设置" FontWeight="SemiBold"/>
+                <TextBlock Text="首次使用请在浏览器无障碍设置中启用「实时字幕」，下载英语语音包后即可离线识别"
+                           Classes="muted"/>
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Classes="tui-btn outline compact"
+                        Command="{Binding OpenBrowserCaptionSettingsCommand}"
+                        CommandParameter="Edge">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <icons:MaterialIcon Kind="OpenInNew" Width="13" Height="13" VerticalAlignment="Center"/>
+                    <TextBlock Text="Edge 设置" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+                <Button Classes="tui-btn outline compact"
+                        Command="{Binding OpenBrowserCaptionSettingsCommand}"
+                        CommandParameter="Chrome">
+                  <StackPanel Orientation="Horizontal" Spacing="5">
+                    <icons:MaterialIcon Kind="OpenInNew" Width="13" Height="13" VerticalAlignment="Center"/>
+                    <TextBlock Text="Chrome 设置" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Section 2: Runtime Environment -->
       <Border Classes="tui-panel" Padding="0">
         <StackPanel>
           <TextBlock Text="运行环境"
@@ -60,11 +187,11 @@
 
           <Border Classes="tui-divider"/>
 
-          <!-- Row 2: LiveCaptions.exe & UIA -->
+          <!-- Row 2: Component & Monitor Controls -->
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
             <StackPanel Spacing="4" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="Windows Live Captions 组件" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding ComponentTitle}" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 <Border Classes="tui-badge"
                         Classes.success="{Binding IsRunning}"
                         VerticalAlignment="Center">
@@ -97,11 +224,11 @@
 
           <Border Classes="tui-divider"/>
 
-          <!-- Row 3: Speech Pack & System Settings -->
+          <!-- Row 3: Caption Status & Window Controls -->
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
             <StackPanel Spacing="4" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="系统语音包与窗口控制" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding CaptionStateTitle}" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 <Border Classes="tui-badge"
                         Classes.success="{Binding IsCaptionElementReady}"
                         VerticalAlignment="Center">
@@ -111,17 +238,17 @@
                              FontSize="11"/>
                 </Border>
               </StackPanel>
-              <TextBlock Text="无需额外安装 Python 或本地模型；首次使用请在系统字幕设置中下载英语离线语音包"
-                         Classes="muted"/>
+              <TextBlock Text="{Binding CaptionStateSubtitle}" Classes="muted"/>
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <Button Classes="tui-btn outline compact"
                       Command="{Binding ShowWindowCommand}"
-                      ToolTip.Tip="将隐藏到屏幕外的系统字幕窗口拉回屏幕内">
+                      ToolTip.Tip="将隐藏到屏幕外的实时字幕浮窗拉回屏幕内">
                 <TextBlock Text="显示字幕窗"/>
               </Button>
               <Button Classes="tui-btn outline compact"
+                      IsVisible="{Binding IsWindows11Provider}"
                       Command="{Binding OpenWindowsCaptionSettingsCommand}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
                   <icons:MaterialIcon Kind="OpenInNew" Width="13" Height="13" VerticalAlignment="Center"/>
@@ -133,7 +260,7 @@
         </StackPanel>
       </Border>
 
-      <!-- Section 2: Capture Settings -->
+      <!-- Section 3: Capture Settings -->
       <Border Classes="tui-panel" Padding="0">
         <StackPanel>
           <TextBlock Text="捕获设置"
@@ -143,8 +270,8 @@
           <Border Classes="tui-divider"/>
 
           <ctrl:TuiSettingRow Margin="20,14"
-                              Title="隐藏系统字幕窗口"
-                              Description="监听期间将系统字幕窗移出屏幕外且保留后台识别，避免遮挡课程页面">
+                              Title="隐藏实时字幕浮窗"
+                              Description="仅将字幕浮窗移出屏幕外并保留后台更新，绝不隐藏或关闭浏览器主窗口">
             <ctrl:TuiSwitch IsChecked="{Binding Settings.HideLiveCaptionsWindow}"/>
           </ctrl:TuiSettingRow>
 
@@ -152,7 +279,7 @@
 
           <ctrl:TuiSettingRow Margin="20,14"
                               Title="句尾缓冲等待（ms）"
-                              Description="音频播放结束后额外等待系统字幕输出尾句的毫秒数（500 - 15000）">
+                              Description="音频播放结束后额外等待实时字幕输出尾句的毫秒数（500 - 15000）">
             <TextBox Width="110"
                      Text="{Binding Settings.LiveCaptionsTailDelayMs}"
                      TextAlignment="Center"/>
@@ -161,20 +288,20 @@
           <Border Classes="tui-divider"/>
 
           <ctrl:TuiSettingRow Margin="20,14"
-                              Title="答题后关闭系统字幕"
-                              Description="章节听力题全部提交后自动关闭系统实时字幕进程">
+                              Title="答题后停止字幕监听"
+                              Description="章节听力题全部提交后停止字幕监听（Win11 方案下同时关闭系统字幕窗口）">
             <ctrl:TuiSwitch IsChecked="{Binding Settings.AutoStopLiveCaptionsAfterTest}"/>
           </ctrl:TuiSettingRow>
         </StackPanel>
       </Border>
 
-      <!-- Section 3: Live Test Preview -->
+      <!-- Section 4: Live Test Preview -->
       <Border Classes="tui-panel" Padding="0">
         <StackPanel>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="20,16,20,12">
             <StackPanel Spacing="2" VerticalAlignment="Center">
               <TextBlock Text="实时识别测试" Classes="section-title"/>
-              <TextBlock Text="播放任意英文音频，实时查看拦截到的系统字幕文本" Classes="muted"/>
+              <TextBlock Text="播放任意英文音频，实时查看当前方案拦截到的英文字幕" Classes="muted"/>
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
@@ -210,7 +337,7 @@
                                      Foreground="#E6EAF2"
                                      TextWrapping="Wrap"/>
                 <TextBlock IsVisible="{Binding !HasPreviewTranscript}"
-                           Text="[等待字幕] 点击「开始测试」后播放英文音频，识别结果将实时显示在这里。"
+                           Text="[等待识别] 点击「开始测试」后播放英文音频，识别结果将实时显示在这里。"
                            Classes="mono"
                            FontSize="12.5"
                            Foreground="#7C849B"

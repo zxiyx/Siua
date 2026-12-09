@@ -23,13 +23,10 @@ public class MainViews
         var viewType = typeof(TView);
         var viewModelType = typeof(TViewModel);
         _vmToViewMap.Add(viewModelType, viewType);
+        services.AddSingleton(viewModelType);
         if (viewModelType.IsAssignableTo(typeof(PageBase)))
         {
-            services.AddSingleton(typeof(PageBase), viewModelType);
-        }
-        else
-        {
-            services.AddSingleton(viewModelType);
+            services.AddSingleton(typeof(PageBase), sp => (PageBase)sp.GetRequiredService(viewModelType));
         }
 
         return this;

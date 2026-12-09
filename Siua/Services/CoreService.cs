@@ -188,6 +188,14 @@ public sealed class CoreService : ICoreService
 
             _logService.AddLog(platform == LearningPlatformCatalog.ZhiHuiShu
                 ? "登录成功，目标课程已加载" : "登录成功");
+            try
+            {
+                var pageTitle = await _page.TitleAsync();
+                _settings.TryCacheAutoCourseTitle(validatedCourseUrl, pageTitle);
+            }
+            catch
+            {
+            }
             _loginInProgress = false;
             await SaveLoginStateAsync();
             StartLoginHeartbeat();
@@ -383,6 +391,36 @@ public sealed class CoreService : ICoreService
         heartbeat.Dispose();
     }
 
+    public async Task CloseAsync()
+    {
+        Interlocked.Exchange(ref _isDisposing, 1);
+        StopLoginHeartbeat();
+        _browserRegistry.Unregister(_sessionId);
+        var session = Interlocked.Exchange(ref _sessionCts, null);
+        try { session?.Cancel(); }
+        catch (ObjectDisposedException) { }
+
+        var page = _page;
+        var browser = _browser;
+        if (page is not null && !page.IsClosed)
+        {
+            try { await page.CloseAsync(); }
+            catch { }
+        }
+
+        if (browser is not null && browser.IsConnected)
+        {
+            try { await browser.CloseAsync(); }
+            catch { }
+
+            for (var wait = 0; wait < 30 && browser.IsConnected; wait++)
+                await Task.Delay(100);
+        }
+
+        DisposeBrowserResources();
+        session?.Dispose();
+    }
+
     public void Dispose()
     {
         StopLoginHeartbeat();
@@ -391,10 +429,19 @@ public sealed class CoreService : ICoreService
 
     private BrowserTypeLaunchOptions CreateBrowserOptions()
     {
+        var args = _settings.EnableListeningTranscription &&
+                   string.Equals(_settings.AudioRecognitionProvider, AudioRecognitionProviders.BrowserLiveCaption, StringComparison.OrdinalIgnoreCase)
+            ? [
+                .. BrowserArguments,
+                "--enable-features=LiveCaption,LiveCaptionMultiLanguage,LiveCaptionAutomaticLanguageDownload,msLiveCaption",
+                "--force-renderer-accessibility"
+              ]
+            : BrowserArguments;
+
         var options = new BrowserTypeLaunchOptions
         {
             Headless = false,
-            Args = BrowserArguments
+            Args = args
         };
 
         if (_settings.BrowserCannel == "系统默认")

@@ -60,7 +60,206 @@
         </StackPanel>
       </Border>
 
-      <!-- Panel 2: Connectivity Probe & Notes -->
+      <!-- Panel 2: AI Usage Display (AffectUI Metering + Trend Hybrid in Travelto Style) -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <!-- Header Row: Title + Live Badge + Chart Mode / Range Controls -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="20,16,20,12">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <TextBlock Text="模型用量" Classes="section-title" VerticalAlignment="Center"/>
+              <Border CornerRadius="999"
+                      Background="#1CEB4899"
+                      Padding="8,3"
+                      VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                  <Ellipse Width="6" Height="6" Fill="#EC4899" VerticalAlignment="Center"/>
+                  <TextBlock Text="实时"
+                             FontSize="11"
+                             FontWeight="Medium"
+                             Foreground="#DB2777"
+                             VerticalAlignment="Center"/>
+                </StackPanel>
+              </Border>
+              <TextBlock Text="{Binding DateRangeText}"
+                         Classes="muted"
+                         FontSize="11.5"
+                         Margin="4,0,0,0"
+                         VerticalAlignment="Center"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Border Classes="tui-segments">
+                <StackPanel Orientation="Horizontal" Spacing="2">
+                  <Button Classes="tui-seg"
+                          Classes.active="{Binding IsBarMode}"
+                          Content="柱状"
+                          Command="{Binding SelectChartModeCommand}"
+                          CommandParameter="bar"/>
+                  <Button Classes="tui-seg"
+                          Classes.active="{Binding IsAreaMode}"
+                          Content="面积"
+                          Command="{Binding SelectChartModeCommand}"
+                          CommandParameter="area"/>
+                  <Button Classes="tui-seg"
+                          Classes.active="{Binding IsLineMode}"
+                          Content="折线"
+                          Command="{Binding SelectChartModeCommand}"
+                          CommandParameter="line"/>
+                </StackPanel>
+              </Border>
+
+              <Border Classes="tui-segments">
+                <StackPanel Orientation="Horizontal" Spacing="2">
+                  <Button Classes="tui-seg"
+                          Classes.active="{Binding IsRange7Days}"
+                          Content="7天"
+                          Command="{Binding SelectRangeDaysCommand}"
+                          CommandParameter="7"/>
+                  <Button Classes="tui-seg"
+                          Classes.active="{Binding IsRange14Days}"
+                          Content="14天"
+                          Command="{Binding SelectRangeDaysCommand}"
+                          CommandParameter="14"/>
+                  <Button Classes="tui-seg"
+                          Classes.active="{Binding IsRange30Days}"
+                          Content="30天"
+                          Command="{Binding SelectRangeDaysCommand}"
+                          CommandParameter="30"/>
+                </StackPanel>
+              </Border>
+
+              <Button Classes="tui-btn ghost compact"
+                      IsVisible="{Binding HasAnyUsage}"
+                      Content="清空"
+                      Command="{Binding ClearUsageCommand}"/>
+            </StackPanel>
+          </Grid>
+
+          <!-- Hero Metric Strip -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="20,2,20,8">
+            <StackPanel Spacing="3">
+              <TextBlock Text="{Binding HeadlineMetricTitle}" Classes="muted"/>
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock Text="{Binding HeadlineMetricValue}"
+                           FontSize="24"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TuiText}"
+                           VerticalAlignment="Center"/>
+                <Border Classes="tui-badge"
+                        Classes.success="{Binding IsUsageDeltaPositive}"
+                        Classes.danger="{Binding IsUsageDeltaNegative}"
+                        IsVisible="{Binding HasUsageDelta}"
+                        VerticalAlignment="Center">
+                  <TextBlock Text="{Binding UsageDeltaText}"
+                             Classes="badge-text"
+                             Classes.success="{Binding IsUsageDeltaPositive}"
+                             Classes.danger="{Binding IsUsageDeltaNegative}"
+                             FontWeight="SemiBold"/>
+                </Border>
+              </StackPanel>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        Spacing="16"
+                        VerticalAlignment="Bottom"
+                        Margin="0,0,0,4">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <TextBlock Text="输入" Classes="muted"/>
+                <TextBlock Text="{Binding PromptTokensText}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TuiText}"/>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <TextBlock Text="输出" Classes="muted"/>
+                <TextBlock Text="{Binding CompletionTokensText}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TuiText}"/>
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <TextBlock Text="今日" Classes="muted"/>
+                <TextBlock Text="{Binding TodayTokensText}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TuiText}"/>
+              </StackPanel>
+            </StackPanel>
+          </Grid>
+
+          <!-- Main Metering / Trend Chart -->
+          <ctrl:TuiUsageChart Height="186"
+                              Margin="16,4,18,14"
+                              Variant="{Binding ChartMode}"
+                              AccentPreset="BlueLilac"
+                              Values="{Binding MainChartValues}"
+                              PreviousValues="{Binding MainChartPreviousValues}"
+                              Labels="{Binding MainChartLabels}"
+                              Tooltips="{Binding MainChartTooltips}"
+                              UnitSuffix="{Binding MainChartUnitSuffix}"/>
+
+          <Border Classes="tui-divider"/>
+
+          <!-- 3 Trend KPI Cards with Sparklines -->
+          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12" Margin="20,16">
+            <Button Classes="tui-link-card"
+                    Classes.active="{Binding IsTokensMetric}"
+                    Command="{Binding SelectMetricCommand}"
+                    CommandParameter="tokens">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="Tokens 总量" Classes="muted"/>
+                  <TextBlock Grid.Column="1" Text="{Binding TodayTokensText, StringFormat='今日 {0}'}" FontSize="11" Foreground="{DynamicResource TuiSubtle}"/>
+                </Grid>
+                <TextBlock Text="{Binding TotalTokensText}"
+                           FontSize="18"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TuiText}"/>
+                <ctrl:TuiUsageChart Height="34"
+                                    Variant="Sparkline"
+                                    AccentPreset="BlueLilac"
+                                    Values="{Binding TokensSparklineValues}"/>
+              </StackPanel>
+            </Button>
+
+            <Button Grid.Column="1"
+                    Classes="tui-link-card"
+                    Classes.active="{Binding IsRequestsMetric}"
+                    Command="{Binding SelectMetricCommand}"
+                    CommandParameter="requests">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="调用次数" Classes="muted"/>
+                  <TextBlock Grid.Column="1" Text="{Binding SuccessRateText, StringFormat='成功 {0}'}" FontSize="11" Foreground="{DynamicResource TuiSubtle}"/>
+                </Grid>
+                <TextBlock Text="{Binding TotalRequestsText}"
+                           FontSize="18"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TuiText}"/>
+                <ctrl:TuiUsageChart Height="34"
+                                    Variant="Sparkline"
+                                    AccentPreset="Indigo"
+                                    Values="{Binding RequestsSparklineValues}"/>
+              </StackPanel>
+            </Button>
+
+            <Button Grid.Column="2"
+                    Classes="tui-link-card"
+                    Classes.active="{Binding IsLatencyMetric}"
+                    Command="{Binding SelectMetricCommand}"
+                    CommandParameter="latency">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="平均耗时" Classes="muted"/>
+                  <TextBlock Grid.Column="1" Text="{Binding AvgTokensPerCallText, StringFormat='均值 {0}'}" FontSize="11" Foreground="{DynamicResource TuiSubtle}"/>
+                </Grid>
+                <TextBlock Text="{Binding AvgLatencyText}"
+                           FontSize="18"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TuiText}"/>
+                <ctrl:TuiUsageChart Height="34"
+                                    Variant="Sparkline"
+                                    AccentPreset="Lilac"
+                                    Values="{Binding LatencySparklineValues}"/>
+              </StackPanel>
+            </Button>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Panel 3: Connectivity Probe & Notes -->
       <Border Classes="tui-panel" Padding="0">
         <StackPanel>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="20,16,20,12">

@@ -389,6 +389,9 @@ public sealed partial class LiveCaptionsTranscriptAccumulator
             .ToArray();
     }
 
+    public static bool IsPlaceholderText(string? line) =>
+        !string.IsNullOrWhiteSpace(line) && IsPlaceholderLine(line);
+
     private static bool IsPlaceholderLine(string line)
     {
         var lower = line.Trim().ToLowerInvariant();

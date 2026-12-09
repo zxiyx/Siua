@@ -112,7 +112,7 @@
     </Border>
 
     <!-- Right Main Workspace Canvas -->
-    <Grid Grid.Column="1" RowDefinitions="36,*" Background="{DynamicResource TuiBg}">
+    <Grid Grid.Column="1" RowDefinitions="36,Auto,*" Background="{DynamicResource TuiBg}">
       <!-- Quiet Borderless Title Bar with Caption Buttons -->
       <Border Grid.Row="0"
               Background="Transparent"
@@ -130,18 +130,159 @@
         </StackPanel>
       </Border>
 
+      <!-- Global Scheduled Task Running & Shutdown Countdown Banners -->
+      <StackPanel Grid.Row="1" Margin="32,0,32,8" Spacing="8">
+        <Border Classes="tui-banner"
+                IsVisible="{Binding IsScheduledTaskRunning}">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <icons:MaterialIcon Kind="PlayCircleOutline" Width="18" Height="18"
+                                  Foreground="{DynamicResource TuiInfo}"/>
+              <TextBlock Text="{Binding ScheduledTaskBannerText}"
+                         FontWeight="Medium"
+                         VerticalAlignment="Center"/>
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Classes="tui-btn outline compact"
+                    Content="查看"
+                    Command="{Binding OpenScheduledTasksCommand}"/>
+            <Button Grid.Column="2"
+                    Classes="tui-btn danger compact"
+                    Content="停止任务"
+                    Command="{Binding StopScheduledTaskCommand}"/>
+          </Grid>
+        </Border>
+
+        <Border Classes="tui-banner warning"
+                IsVisible="{Binding IsShutdownCountdownActive}">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <icons:MaterialIcon Kind="PowerStandby" Width="18" Height="18"
+                                  Classes="banner-fg warning"/>
+              <TextBlock Text="{Binding ShutdownCountdownBannerText}"
+                         Classes="banner-fg warning"
+                         FontWeight="SemiBold"
+                         VerticalAlignment="Center"/>
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Classes="tui-btn danger compact"
+                    Content="取消关机"
+                    Command="{Binding CancelPendingShutdownCommand}"/>
+          </Grid>
+        </Border>
+      </StackPanel>
+
       <!-- Page Content Directly on Canvas -->
-      <ContentControl Grid.Row="1"
+      <ContentControl Grid.Row="2"
                       Content="{Binding ActivePage}"
                       HorizontalContentAlignment="Stretch"
                       VerticalContentAlignment="Stretch"/>
     </Grid>
     </Grid>
 
+    <!-- Close Confirmation Modal Dialog (when running or scheduled tasks enabled) -->
+    <Grid IsVisible="{Binding IsCloseConfirmOpen}"
+          Background="#59000000">
+      <Border Classes="tui-dialog"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Margin="16">
+        <StackPanel Spacing="16">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <Border Background="{DynamicResource TuiWarningBg}"
+                    CornerRadius="10"
+                    Width="38"
+                    Height="38"
+                    VerticalAlignment="Center">
+              <icons:MaterialIcon Kind="TrayArrowDown"
+                                  Width="19"
+                                  Height="19"
+                                  Foreground="{DynamicResource TuiWarning}"/>
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+              <TextBlock Text="确认关闭 Siua？"
+                         FontSize="17"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource TuiText}"/>
+              <TextBlock Text="后台仍有活动或等待中的任务"
+                         FontSize="12.5"
+                         Foreground="{DynamicResource TuiSubtle}"/>
+            </StackPanel>
+          </Grid>
+
+          <Border Classes="tui-card" Padding="14,12">
+            <TextBlock Text="{Binding CloseConfirmSummary}"
+                       FontSize="12.5"
+                       LineHeight="19"
+                       Foreground="{DynamicResource TuiMuted}"
+                       TextWrapping="Wrap"/>
+          </Border>
+
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="10"
+                      Margin="0,4,0,0">
+            <Button Classes="tui-btn outline"
+                    Content="取消"
+                    Command="{Binding CancelCloseDialogCommand}"
+                    IsCancel="True"
+                    Padding="16,8"/>
+            <Button Classes="tui-btn danger"
+                    Content="直接退出"
+                    Command="{Binding ForceExitFromDialogCommand}"
+                    Padding="16,8"/>
+            <Button Classes="tui-btn primary"
+                    Content="最小化到托盘"
+                    Command="{Binding MinimizeToTrayFromDialogCommand}"
+                    IsDefault="True"
+                    Padding="16,8"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Global Bottom-Right Toast Notification -->
+    <Border Classes="tui-banner"
+            Classes.success="{Binding IsToastSuccess}"
+            Classes.warning="{Binding IsToastWarning}"
+            Classes.error="{Binding IsToastError}"
+            IsVisible="{Binding IsToastVisible}"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Bottom"
+            Margin="0,0,28,24"
+            MaxWidth="420"
+            BoxShadow="0 8 24 0 #26000000">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+        <icons:MaterialIcon Kind="CheckCircleOutline"
+                            Width="17" Height="17"
+                            Classes="banner-fg"
+                            Classes.success="{Binding IsToastSuccess}"
+                            Classes.warning="{Binding IsToastWarning}"
+                            Classes.error="{Binding IsToastError}"
+                            VerticalAlignment="Center"/>
+        <TextBlock Grid.Column="1"
+                   Text="{Binding ToastMessage}"
+                   Classes="banner-fg"
+                   Classes.success="{Binding IsToastSuccess}"
+                   Classes.warning="{Binding IsToastWarning}"
+                   Classes.error="{Binding IsToastError}"
+                   FontWeight="Medium"
+                   TextWrapping="Wrap"
+                   VerticalAlignment="Center"/>
+        <Button Grid.Column="2"
+                Classes="tui-btn ghost square"
+                Width="24" Height="24" MinHeight="24"
+                Command="{Binding DismissToastCommand}">
+          <icons:MaterialIcon Kind="Close" Width="13" Height="13"/>
+        </Button>
+      </Grid>
+    </Border>
+
     <!-- GitHub Release Update Modal Dialog (Travelto UI .tui-dialog) -->
     <Grid IsVisible="{Binding IsUpdateDialogOpen}"
           Background="#59000000">
       <Border Classes="tui-dialog"
+              Width="460"
               HorizontalAlignment="Center"
               VerticalAlignment="Center"
               Margin="16">
@@ -211,14 +352,17 @@
             </Grid>
           </Border>
 
-          <TextBlock IsVisible="{Binding HasUpdateSummary}"
-                     Text="{Binding UpdateSummary}"
-                     FontSize="12.5"
-                     LineHeight="19"
-                     Foreground="{DynamicResource TuiSubtle}"
-                     TextWrapping="Wrap"
-                     MaxLines="4"
-                     TextTrimming="CharacterEllipsis"/>
+          <Border IsVisible="{Binding HasUpdateSummary}"
+                  Classes="tui-card"
+                  Padding="0">
+            <ScrollViewer MaxHeight="220"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+              <ctrl:TuiMarkdownView Margin="14,12"
+                                    Markdown="{Binding UpdateSummary}"
+                                    IsCompact="True"/>
+            </ScrollViewer>
+          </Border>
 
           <StackPanel Orientation="Horizontal"
                       HorizontalAlignment="Right"

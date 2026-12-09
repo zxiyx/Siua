@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Newtonsoft.Json;
 using Siua.Common;
+using Siua.Interfaces;
 using Siua.Services;
 
 namespace Siua;
@@ -21,6 +22,8 @@ public partial class GlobalSettings : ObservableObject, IDisposable
 
     private readonly object _saveScheduleLock = new();
     private readonly object _overlayLock = new();
+    private readonly object _aliasLock = new();
+    private readonly Dictionary<string, string> _courseAliases = new(StringComparer.Ordinal);
     private readonly SettingsStorageService _storage;
     private readonly Dictionary<string, ObservableCollection<string>> _coursesByPlatform =
         new(StringComparer.Ordinal);
@@ -55,9 +58,18 @@ public partial class GlobalSettings : ObservableObject, IDisposable
     [ObservableProperty] private bool _autoTest;
     [ObservableProperty] private bool _randomTest;
     [ObservableProperty] private bool _enableListeningTranscription;
+    [ObservableProperty] private string _audioRecognitionProvider = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621)
+        ? AudioRecognitionProviders.WindowsLiveCaptions
+        : AudioRecognitionProviders.BrowserLiveCaption;
+    [ObservableProperty] private string _browserCaptionTarget = BrowserCaptionTargets.Auto;
     [ObservableProperty] private bool _hideLiveCaptionsWindow = true;
     [ObservableProperty] private int _liveCaptionsTailDelayMs = 2000;
     [ObservableProperty] private bool _autoStopLiveCaptionsAfterTest;
+    [ObservableProperty] private bool _minimizeToTrayOnClose;
+    [ObservableProperty] private bool _preventSleepWhileActive = true;
+    [ObservableProperty] private double _windowWidth = 1240;
+    [ObservableProperty] private double _windowHeight = 820;
+    [ObservableProperty] private bool _windowMaximized;
     [ObservableProperty] private bool _useChinaMirrorAcceleration = true;
     [ObservableProperty] private string _proxyUrl = string.Empty;
     [ObservableProperty] private string _proxyPort = string.Empty;
@@ -74,8 +86,11 @@ public partial class GlobalSettings : ObservableObject, IDisposable
     [ObservableProperty] private bool _saveErrorHtml = true;
 
     public ObservableCollection<OverlayRule> OverlayRules { get; } = [];
+    public ObservableCollection<ScheduledTaskItem> ScheduledTasks { get; } = [];
     [JsonIgnore] public Action<Action>? UiThreadInvoker { get; set; }
     [JsonIgnore] private Action<OverlayRule>? _parentOverlayLearnedCallback;
+    [JsonIgnore] private Action<string, string>? _parentCourseAliasCallback;
+    public event Action? CourseAliasesChanged;
 
     [ObservableProperty]
     [property: JsonIgnore]
@@ -101,6 +116,7 @@ public partial class GlobalSettings : ObservableObject, IDisposable
         Courses.CollectionChanged += HandleCollectionChanged;
         Accounts.CollectionChanged += HandleAccountsChanged;
         OverlayRules.CollectionChanged += HandleOverlayRulesChanged;
+        ScheduledTasks.CollectionChanged += HandleScheduledTasksChanged;
         CurrentAi.PropertyChanged += HandleSettingsChanged;
         ResetOverlayRulesToBuiltIn();
     }
@@ -150,7 +166,9 @@ public partial class GlobalSettings : ObservableObject, IDisposable
         Courses.CollectionChanged -= HandleCollectionChanged;
         Accounts.CollectionChanged -= HandleAccountsChanged;
         OverlayRules.CollectionChanged -= HandleOverlayRulesChanged;
+        ScheduledTasks.CollectionChanged -= HandleScheduledTasksChanged;
         foreach (var rule in OverlayRules) rule.PropertyChanged -= HandleSettingsChanged;
+        foreach (var scheduled in ScheduledTasks) scheduled.PropertyChanged -= HandleSettingsChanged;
         foreach (var login in _loginByPlatform.Values) login.PropertyChanged -= HandleSettingsChanged;
         CurrentAi.PropertyChanged -= HandleSettingsChanged;
         CancelScheduledSave();
@@ -319,9 +337,17 @@ public partial class GlobalSettings : ObservableObject, IDisposable
         AutoTest = AutoTest,
         RandomTest = RandomTest,
         EnableListeningTranscription = EnableListeningTranscription,
+        AudioRecognitionProvider = NormalizeAudioProvider(AudioRecognitionProvider),
+        BrowserCaptionTarget = BrowserCaptionTargets.Normalize(BrowserCaptionTarget),
         HideLiveCaptionsWindow = HideLiveCaptionsWindow,
         LiveCaptionsTailDelayMs = Math.Clamp(LiveCaptionsTailDelayMs, 500, 15000),
         AutoStopLiveCaptionsAfterTest = AutoStopLiveCaptionsAfterTest,
+        MinimizeToTrayOnClose = MinimizeToTrayOnClose,
+        PreventSleepWhileActive = PreventSleepWhileActive,
+        WindowWidth = double.IsFinite(WindowWidth) && WindowWidth >= 800 ? WindowWidth : 1240,
+        WindowHeight = double.IsFinite(WindowHeight) && WindowHeight >= 560 ? WindowHeight : 820,
+        WindowMaximized = WindowMaximized,
+        ScheduledTasks = ScheduledTasks.Select(t => t.Clone()).ToArray(),
         UseChinaMirrorAcceleration = UseChinaMirrorAcceleration,
         ProxyUrl = ProxyUrl,
         ProxyPort = ProxyPort,
@@ -344,6 +370,7 @@ public partial class GlobalSettings : ObservableObject, IDisposable
             pair => pair.Key,
             pair => pair.Value.ToArray(),
             StringComparer.Ordinal),
+        CourseAliases = GetCourseAliasesSnapshot(),
         CurrentAi = new AiSettingsSnapshot
         {
             AiProvider = CurrentAi.AiProvider,
@@ -397,11 +424,22 @@ public partial class GlobalSettings : ObservableObject, IDisposable
         AutoTest = snapshot.AutoTest;
         RandomTest = snapshot.RandomTest;
         EnableListeningTranscription = snapshot.EnableListeningTranscription;
+        AudioRecognitionProvider = string.IsNullOrWhiteSpace(snapshot.AudioRecognitionProvider)
+            ? (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621)
+                ? AudioRecognitionProviders.WindowsLiveCaptions
+                : AudioRecognitionProviders.BrowserLiveCaption)
+            : NormalizeAudioProvider(snapshot.AudioRecognitionProvider);
+        BrowserCaptionTarget = BrowserCaptionTargets.Normalize(snapshot.BrowserCaptionTarget);
         HideLiveCaptionsWindow = snapshot.HideLiveCaptionsWindow;
         LiveCaptionsTailDelayMs = snapshot.LiveCaptionsTailDelayMs is >= 500 and <= 15000
             ? snapshot.LiveCaptionsTailDelayMs
             : Math.Clamp(snapshot.LiveCaptionsTailDelayMs <= 0 ? 2000 : snapshot.LiveCaptionsTailDelayMs, 500, 15000);
         AutoStopLiveCaptionsAfterTest = snapshot.AutoStopLiveCaptionsAfterTest;
+        MinimizeToTrayOnClose = snapshot.MinimizeToTrayOnClose;
+        PreventSleepWhileActive = snapshot.PreventSleepWhileActive;
+        WindowWidth = double.IsFinite(snapshot.WindowWidth) && snapshot.WindowWidth >= 800 ? snapshot.WindowWidth : 1240;
+        WindowHeight = double.IsFinite(snapshot.WindowHeight) && snapshot.WindowHeight >= 560 ? snapshot.WindowHeight : 820;
+        WindowMaximized = snapshot.WindowMaximized;
         UseChinaMirrorAcceleration = snapshot.UseChinaMirrorAcceleration;
         ProxyUrl = snapshot.ProxyUrl ?? string.Empty;
         ProxyPort = snapshot.ProxyPort ?? string.Empty;
@@ -418,6 +456,8 @@ public partial class GlobalSettings : ObservableObject, IDisposable
         SaveErrorHtml = snapshot.SaveErrorHtml;
 
         ApplyOverlayRulesSnapshot(snapshot.OverlayRules);
+        ApplyScheduledTasksSnapshot(snapshot.ScheduledTasks);
+        ApplyCourseAliasesSnapshot(snapshot.CourseAliases);
 
         Accounts.Clear();
         foreach (var account in (snapshot.Accounts ?? []).Where(account => account is not null &&
@@ -468,10 +508,44 @@ public partial class GlobalSettings : ObservableObject, IDisposable
         {
             _transient = true,
             LoginStates = LoginStates,
-            _parentOverlayLearnedCallback = rule => TryAddOverlayRule(rule.Clone(), out _)
+            _parentOverlayLearnedCallback = rule => TryAddOverlayRule(rule.Clone(), out _),
+            _parentCourseAliasCallback = (url, title) => TryCacheAutoCourseTitle(url, title)
         };
         copy.ApplySnapshot(CreateSnapshot());
         if (copy.GetSelectedLoginAccount() is { } account) copy.RunLoginEpoch = LoginStates.Epoch(account);
+        return copy;
+    }
+
+    /// <summary>按指定平台与账号创建独立单课运行快照。</summary>
+    public GlobalSettings CreateRunSnapshotFor(string platform, LoginAccount? selectedAccount)
+    {
+        var copy = new GlobalSettings(_storage.StorageDirectory)
+        {
+            _transient = true,
+            LoginStates = LoginStates,
+            _parentOverlayLearnedCallback = rule => TryAddOverlayRule(rule.Clone(), out _),
+            _parentCourseAliasCallback = (url, title) => TryCacheAutoCourseTitle(url, title)
+        };
+        copy.ApplySnapshot(CreateSnapshot());
+        copy.CurrentPlatform = platform;
+        copy.MultiCourseMode = false;
+        copy.MaxConcurrentCourses = 1;
+        copy.Accounts.Clear();
+
+        if (selectedAccount is not null)
+        {
+            copy.Accounts.Add(selectedAccount);
+            copy.Login.Enabled = true;
+            copy.Login.SelectedAccountId = selectedAccount.Id;
+            copy.RunLoginEpoch = LoginStates.Epoch(selectedAccount);
+        }
+        else
+        {
+            copy.Login.Enabled = false;
+            copy.Login.SelectedAccountId = null;
+            copy.RunLoginEpoch = null;
+        }
+
         return copy;
     }
 
@@ -573,6 +647,187 @@ public partial class GlobalSettings : ObservableObject, IDisposable
         if (args.OldItems is not null)
             foreach (OverlayRule item in args.OldItems) item.PropertyChanged -= HandleSettingsChanged;
         HandleCollectionChanged(sender, args);
+    }
+
+    private void HandleScheduledTasksChanged(object? sender, NotifyCollectionChangedEventArgs args)
+    {
+        if (args.NewItems is not null)
+            foreach (ScheduledTaskItem item in args.NewItems) item.PropertyChanged += HandleSettingsChanged;
+        if (args.OldItems is not null)
+            foreach (ScheduledTaskItem item in args.OldItems) item.PropertyChanged -= HandleSettingsChanged;
+        HandleCollectionChanged(sender, args);
+    }
+
+    private void ApplyScheduledTasksSnapshot(ScheduledTaskItem[]? savedTasks)
+    {
+        foreach (var old in ScheduledTasks)
+            old.PropertyChanged -= HandleSettingsChanged;
+        ScheduledTasks.Clear();
+        foreach (var item in savedTasks ?? [])
+        {
+            if (item is null || string.IsNullOrWhiteSpace(item.Name))
+                continue;
+            var cloned = item.Clone();
+            if (string.IsNullOrWhiteSpace(cloned.Id))
+                cloned.Id = Guid.NewGuid().ToString("N");
+            ScheduledTasks.Add(cloned);
+        }
+    }
+
+    private static string NormalizeAudioProvider(string? value) =>
+        string.IsNullOrWhiteSpace(value)
+            ? (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621)
+                ? AudioRecognitionProviders.WindowsLiveCaptions
+                : AudioRecognitionProviders.BrowserLiveCaption)
+            : AudioRecognitionProviders.Normalize(value);
+
+    public IReadOnlyList<string> GetCoursesForPlatform(string platform)
+    {
+        if (string.IsNullOrWhiteSpace(platform))
+            return [];
+        return _coursesByPlatform.TryGetValue(platform, out var list)
+            ? list.ToArray()
+            : [];
+    }
+
+    public bool AddCourseForPlatform(string platform, string courseUrl)
+    {
+        if (string.IsNullOrWhiteSpace(platform) || string.IsNullOrWhiteSpace(courseUrl))
+            return false;
+        var list = GetOrCreateCourses(platform);
+        if (list.Contains(courseUrl))
+            return false;
+        list.Add(courseUrl);
+        return true;
+    }
+
+    public string? GetCourseAlias(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return null;
+        lock (_aliasLock)
+            return _courseAliases.TryGetValue(url, out var alias) ? alias : null;
+    }
+
+    public string GetCourseDisplayName(string url) =>
+        GetCourseAlias(url) is { } alias && !string.IsNullOrWhiteSpace(alias) ? alias : url;
+
+    public void SetCourseAlias(string url, string? alias)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return;
+
+        var trimmed = alias?.Trim() ?? string.Empty;
+        bool changed;
+        lock (_aliasLock)
+        {
+            if (string.IsNullOrEmpty(trimmed))
+                changed = _courseAliases.Remove(url);
+            else if (_courseAliases.TryGetValue(url, out var existing) && string.Equals(existing, trimmed, StringComparison.Ordinal))
+                changed = false;
+            else
+            {
+                _courseAliases[url] = trimmed;
+                changed = true;
+            }
+        }
+
+        if (!changed)
+            return;
+
+        if (_isInitialized && !_isLoading)
+            ScheduleSave();
+        RaiseCourseAliasesChanged();
+    }
+
+    public bool TryCacheAutoCourseTitle(string url, string? rawTitle)
+    {
+        var normalized = NormalizeCoursePageTitle(rawTitle);
+        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(normalized))
+            return false;
+
+        lock (_aliasLock)
+        {
+            if (_courseAliases.ContainsKey(url))
+                return false;
+            _courseAliases[url] = normalized;
+        }
+
+        _parentCourseAliasCallback?.Invoke(url, normalized);
+        if (_isInitialized && !_isLoading)
+            ScheduleSave();
+        RaiseCourseAliasesChanged();
+        return true;
+    }
+
+    private Dictionary<string, string> GetCourseAliasesSnapshot()
+    {
+        lock (_aliasLock)
+            return new Dictionary<string, string>(_courseAliases, StringComparer.Ordinal);
+    }
+
+    private void ApplyCourseAliasesSnapshot(Dictionary<string, string>? savedAliases)
+    {
+        lock (_aliasLock)
+        {
+            _courseAliases.Clear();
+            foreach (var pair in savedAliases ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
+                    _courseAliases[pair.Key] = pair.Value.Trim();
+            }
+        }
+        RaiseCourseAliasesChanged();
+    }
+
+    private void RaiseCourseAliasesChanged()
+    {
+        var handler = CourseAliasesChanged;
+        if (handler is null)
+            return;
+        if (UiThreadInvoker is { } invoker)
+            invoker(() => handler());
+        else
+            handler();
+    }
+
+    private static string? NormalizeCoursePageTitle(string? rawTitle)
+    {
+        if (string.IsNullOrWhiteSpace(rawTitle))
+            return null;
+
+        var title = rawTitle.Trim();
+        string[] suffixes =
+        [
+            " - 学习通",
+            " - 智慧树",
+            " - 超星学习通",
+            " - 超星",
+            "_超星",
+            "_学习通",
+            "-学习通",
+            "-智慧树"
+        ];
+        foreach (var suffix in suffixes)
+        {
+            if (title.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                title = title[..^suffix.Length].Trim();
+                break;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(title) ||
+            title.Equals("学习通", StringComparison.OrdinalIgnoreCase) ||
+            title.Equals("智慧树", StringComparison.OrdinalIgnoreCase) ||
+            title.Equals("超星", StringComparison.OrdinalIgnoreCase) ||
+            title.Contains("登录", StringComparison.OrdinalIgnoreCase) ||
+            title.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return title.Length > 60 ? title[..60].Trim() : title;
     }
 
     private void ResetOverlayRulesToBuiltIn()

@@ -17,7 +17,8 @@ public sealed record AppUpdateInfo(
     string LatestVersion,
     string ReleaseUrl,
     string? ReleaseTitle,
-    string? ReleaseSummary);
+    string? ReleaseSummary,
+    string? ReleaseNotesMarkdown = null);
 
 /// <summary>表示手动或自动检查更新的结果状态。</summary>
 public enum UpdateCheckStatus
@@ -56,11 +57,21 @@ public sealed partial class UpdateCheckService : IDisposable
 
     public string CurrentVersion => _currentVersion;
 
+    public AppUpdateInfo? LatestAvailableUpdate { get; private set; }
+
     public event Action<AppUpdateInfo>? UpdateAvailable;
+    public event Action<AppUpdateInfo?>? LatestAvailableUpdateChanged;
+
+    public void RecordAvailableUpdate(AppUpdateInfo? updateInfo)
+    {
+        LatestAvailableUpdate = updateInfo;
+        LatestAvailableUpdateChanged?.Invoke(updateInfo);
+    }
 
     public void NotifyUpdateAvailable(AppUpdateInfo updateInfo)
     {
         ArgumentNullException.ThrowIfNull(updateInfo);
+        RecordAvailableUpdate(updateInfo);
         UpdateAvailable?.Invoke(updateInfo);
     }
 
@@ -76,7 +87,10 @@ public sealed partial class UpdateCheckService : IDisposable
             using var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
+            {
+                RecordAvailableUpdate(null);
                 return new UpdateCheckResult(UpdateCheckStatus.Unavailable, null);
+            }
 
             await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             using JsonDocument doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken)
@@ -84,35 +98,55 @@ public sealed partial class UpdateCheckService : IDisposable
 
             JsonElement root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
+            {
+                RecordAvailableUpdate(null);
                 return new UpdateCheckResult(UpdateCheckStatus.Unavailable, null);
+            }
 
             if (TryGetBool(root, "draft") == true || TryGetBool(root, "prerelease") == true)
+            {
+                RecordAvailableUpdate(null);
                 return new UpdateCheckResult(UpdateCheckStatus.UpToDate, null);
+            }
 
             string? rawTag = TryGetString(root, "tag_name") ?? TryGetString(root, "name");
             if (!TryNormalizeVersion(rawTag, out string latestVersion, out int[] latestParts))
+            {
+                RecordAvailableUpdate(null);
                 return new UpdateCheckResult(UpdateCheckStatus.Unavailable, null);
+            }
 
             if (!TryNormalizeVersion(_currentVersion, out string currentNormalized, out int[] currentParts))
+            {
+                RecordAvailableUpdate(null);
                 return new UpdateCheckResult(UpdateCheckStatus.Unavailable, null);
+            }
 
             if (CompareVersionParts(latestParts, currentParts) <= 0)
+            {
+                RecordAvailableUpdate(null);
                 return new UpdateCheckResult(UpdateCheckStatus.UpToDate, null);
+            }
 
             string releaseUrl = NormalizeReleaseUrl(TryGetString(root, "html_url"));
             string? releaseTitle = TrimToNull(TryGetString(root, "name"));
-            string? releaseSummary = SummarizeReleaseNotes(TryGetString(root, "body"));
+            string? rawBody = TryGetString(root, "body");
+            string? releaseSummary = SummarizeReleaseNotes(rawBody);
+            string? releaseNotesMarkdown = NormalizeReleaseNotesMarkdown(rawBody);
 
             var info = new AppUpdateInfo(
                 currentNormalized,
                 latestVersion,
                 releaseUrl,
                 releaseTitle,
-                releaseSummary);
+                releaseSummary,
+                releaseNotesMarkdown);
+            RecordAvailableUpdate(info);
             return new UpdateCheckResult(UpdateCheckStatus.UpdateAvailable, info);
         }
         catch
         {
+            RecordAvailableUpdate(null);
             return new UpdateCheckResult(UpdateCheckStatus.Unavailable, null);
         }
     }
@@ -208,7 +242,7 @@ public sealed partial class UpdateCheckService : IDisposable
                 return normalized;
         }
 
-        return "2.0.1";
+        return "1.2.2";
     }
 
     private static string NormalizeReleaseUrl(string? rawUrl)
@@ -223,6 +257,17 @@ public sealed partial class UpdateCheckService : IDisposable
         bool isGitHubHost = uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ||
                             uri.Host.EndsWith(".github.com", StringComparison.OrdinalIgnoreCase);
         return isHttps && isGitHubHost ? uri.ToString() : LatestReleaseFallbackUrl;
+    }
+
+    private static string? NormalizeReleaseNotesMarkdown(string? rawBody)
+    {
+        if (string.IsNullOrWhiteSpace(rawBody))
+            return null;
+
+        string normalized = rawBody.Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace('\r', '\n')
+            .Trim();
+        return normalized.Length == 0 ? null : normalized;
     }
 
     private static string? SummarizeReleaseNotes(string? rawBody)

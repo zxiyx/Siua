@@ -6,17 +6,26 @@ using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Siua.Common;
+using Siua.Services;
 
 namespace Siua.ViewModels;
 
-/// <summary>管理当前平台的课程地址列表。</summary>
+/// <summary>管理当前平台的课程地址列表及课程显示名称。</summary>
 public partial class CourseEditViewModel : ViewModelBase
 {
+    private readonly ToastService? _toastService;
     public Action? RequestClose;
     public string[] Platforms { get; } = [LearningPlatformCatalog.XueXiTong, LearningPlatformCatalog.ZhiHuiShu];
+    public ObservableCollection<CourseChoice> CourseItems { get; } = [];
+    private bool _syncingSelection;
+
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RemoveCourseCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SaveSelectedAliasCommand))]
     private string? _selectedCourse;
+
+    [ObservableProperty]
+    private CourseChoice? _selectedCourseItem;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(AddCourseCommand))]
@@ -25,15 +34,21 @@ public partial class CourseEditViewModel : ViewModelBase
     private string? _newCourse;
 
     [ObservableProperty]
+    private string _newCourseAlias = string.Empty;
+
+    [ObservableProperty]
     private GlobalSettings _settings;
     private ObservableCollection<string> _observedCourses;
 
-    public CourseEditViewModel(GlobalSettings globalSettings)
+    public CourseEditViewModel(GlobalSettings globalSettings, ToastService? toastService = null)
     {
         _settings = globalSettings;
+        _toastService = toastService;
         _observedCourses = Settings.Courses;
         _observedCourses.CollectionChanged += OnCoursesChanged;
         Settings.PropertyChanged += OnSettingsPropertyChanged;
+        Settings.CourseAliasesChanged += RefreshCourseItems;
+        RefreshCourseItems();
     }
 
     public string CourseValidationMessage
@@ -48,7 +63,7 @@ public partial class CourseEditViewModel : ViewModelBase
                 return errorMessage;
             return Settings.Courses.Any(existing =>
                 string.Equals(existing, normalized, StringComparison.OrdinalIgnoreCase))
-                ? "该课程地址已存在"
+                ? "该课程地址已存在（可在右侧保存名称）"
                 : $"地址将保存到「{Settings.CurrentPlatform}」课程列表";
         }
     }
@@ -68,10 +83,41 @@ public partial class CourseEditViewModel : ViewModelBase
         }
     }
 
+    partial void OnSelectedCourseItemChanged(CourseChoice? value)
+    {
+        if (_syncingSelection)
+            return;
+
+        _syncingSelection = true;
+        try
+        {
+            SelectedCourse = value?.Url;
+            NewCourseAlias = value?.Alias ?? string.Empty;
+        }
+        finally
+        {
+            _syncingSelection = false;
+        }
+    }
+
     partial void OnSelectedCourseChanged(string? value)
     {
         if (value is not null)
             NewCourse = value;
+
+        if (!_syncingSelection)
+        {
+            _syncingSelection = true;
+            try
+            {
+                SelectedCourseItem = CourseItems.FirstOrDefault(item => string.Equals(item.Url, value, StringComparison.Ordinal));
+                NewCourseAlias = SelectedCourseItem?.Alias ?? Settings.GetCourseAlias(value) ?? string.Empty;
+            }
+            finally
+            {
+                _syncingSelection = false;
+            }
+        }
     }
 
     private bool CanAddCourse()
@@ -92,8 +138,25 @@ public partial class CourseEditViewModel : ViewModelBase
             return;
 
         Settings.Courses.Add(course);
+        if (!string.IsNullOrWhiteSpace(NewCourseAlias))
+            Settings.SetCourseAlias(course, NewCourseAlias);
+
         SelectedCourse = course;
         NewCourse = string.Empty;
+        NewCourseAlias = string.Empty;
+        _toastService?.Success("已添加课程");
+    }
+
+    private bool CanSaveSelectedAlias() => !string.IsNullOrWhiteSpace(SelectedCourse);
+
+    [RelayCommand(CanExecute = nameof(CanSaveSelectedAlias))]
+    private void SaveSelectedAlias()
+    {
+        if (string.IsNullOrWhiteSpace(SelectedCourse))
+            return;
+
+        Settings.SetCourseAlias(SelectedCourse, NewCourseAlias);
+        _toastService?.Success(string.IsNullOrWhiteSpace(NewCourseAlias) ? "已清除课程别名" : "已更新课程名称");
     }
 
     private bool CanRemoveCourse() => SelectedCourse is not null;
@@ -104,9 +167,12 @@ public partial class CourseEditViewModel : ViewModelBase
         if (SelectedCourse is null)
             return;
 
-        Settings.Courses.Remove(SelectedCourse);
+        var removed = SelectedCourse;
+        Settings.Courses.Remove(removed);
         SelectedCourse = null;
         NewCourse = string.Empty;
+        NewCourseAlias = string.Empty;
+        _toastService?.Info("已移除选中课程");
     }
 
     [RelayCommand]
@@ -120,7 +186,9 @@ public partial class CourseEditViewModel : ViewModelBase
         {
             SelectedCourse = null;
             NewCourse = string.Empty;
+            NewCourseAlias = string.Empty;
         }
+        _toastService?.Info("已移除课程");
     }
 
     [RelayCommand]
@@ -135,6 +203,8 @@ public partial class CourseEditViewModel : ViewModelBase
             _observedCourses.CollectionChanged += OnCoursesChanged;
             SelectedCourse = null;
             NewCourse = string.Empty;
+            NewCourseAlias = string.Empty;
+            RefreshCourseItems();
         }
 
         if (eventArgs.PropertyName is nameof(GlobalSettings.Courses) or nameof(GlobalSettings.CurrentPlatform))
@@ -147,8 +217,29 @@ public partial class CourseEditViewModel : ViewModelBase
 
     private void OnCoursesChanged(object? sender, NotifyCollectionChangedEventArgs eventArgs)
     {
+        RefreshCourseItems();
         OnPropertyChanged(nameof(CourseValidationMessage));
         OnPropertyChanged(nameof(IsCourseInputError));
         AddCourseCommand.NotifyCanExecuteChanged();
+    }
+
+    private void RefreshCourseItems()
+    {
+        var currentSelectedUrl = SelectedCourse;
+        _syncingSelection = true;
+        try
+        {
+            CourseItems.Clear();
+            foreach (var url in Settings.Courses)
+                CourseItems.Add(new CourseChoice(url, Settings.GetCourseAlias(url)));
+
+            SelectedCourseItem = !string.IsNullOrWhiteSpace(currentSelectedUrl)
+                ? CourseItems.FirstOrDefault(item => string.Equals(item.Url, currentSelectedUrl, StringComparison.Ordinal))
+                : null;
+        }
+        finally
+        {
+            _syncingSelection = false;
+        }
     }
 }

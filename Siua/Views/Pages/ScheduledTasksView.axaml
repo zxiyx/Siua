@@ -1,0 +1,246 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Siua.ViewModels"
+             xmlns:co="using:Siua.Common"
+             xmlns:ctrl="using:Siua.Controls"
+             xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Siua.Views.Pages.ScheduledTasksView"
+             x:DataType="vm:ScheduledTasksViewModel">
+  <Grid>
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="32,4,32,28" Spacing="16">
+        <!-- Page Header (AstrBot-inspired clean header in Travelto UI style) -->
+        <ctrl:TuiPageHeader Title="定时任务"
+                            Subtitle="Siua 会在设定时间自动唤醒刷课，按序完成多门课程后执行收尾动作">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="tui-btn ghost compact"
+                    Command="{Binding RefreshTasksCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <icons:MaterialIcon Kind="Refresh" Width="15" Height="15" VerticalAlignment="Center"/>
+                <TextBlock Text="刷新" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+            <Button Classes="tui-btn primary compact"
+                    Command="{Binding CreateTaskCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <icons:MaterialIcon Kind="Plus" Width="16" Height="16" VerticalAlignment="Center"/>
+                <TextBlock Text="新建" VerticalAlignment="Center"/>
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </ctrl:TuiPageHeader>
+
+        <!-- Filter Bar (Pill search + scope dropdown) -->
+        <Grid ColumnDefinitions="*,220" ColumnSpacing="12">
+          <Grid>
+            <TextBox Text="{Binding SearchQuery}"
+                     PlaceholderText="搜索任务名称、账号或课程"
+                     Padding="34,7,14,7"
+                     CornerRadius="18"/>
+            <icons:MaterialIcon Kind="Magnify"
+                                Width="16" Height="16"
+                                Foreground="{DynamicResource TuiSubtle}"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Center"
+                                Margin="12,0,0,0"
+                                IsHitTestVisible="False"/>
+          </Grid>
+
+          <ComboBox Grid.Column="1"
+                    ItemsSource="{Binding FilterOptions}"
+                    SelectedItem="{Binding SelectedFilterOption}"
+                    HorizontalAlignment="Stretch"/>
+        </Grid>
+
+        <!-- Scheduled Tasks Card List -->
+        <ItemsControl ItemsSource="{Binding FilteredTasks}"
+                      IsVisible="{Binding HasTasks}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="co:ScheduledTaskItem">
+              <Border Classes="tui-panel" Padding="20,16" Margin="0,0,0,12">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
+                  <!-- Left Task Details -->
+                  <StackPanel Spacing="6" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="{Binding Name}"
+                                 FontSize="15"
+                                 FontWeight="SemiBold"
+                                 VerticalAlignment="Center"/>
+                      <Border Classes="tui-badge info" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding ScheduleBadgeText}"
+                                   Classes="badge-text info"
+                                   FontSize="11.5"/>
+                      </Border>
+                      <Border Classes="tui-badge"
+                              Classes.warning="{Binding IsShutdownAction}"
+                              IsVisible="{Binding HasPostActionBadge}"
+                              VerticalAlignment="Center">
+                        <TextBlock Text="{Binding PostActionBadgeText}"
+                                   Classes="badge-text"
+                                   Classes.warning="{Binding IsShutdownAction}"
+                                   FontSize="11.5"/>
+                      </Border>
+                      <Border Classes="tui-badge success"
+                              IsVisible="{Binding IsRunningNow}"
+                              VerticalAlignment="Center">
+                        <TextBlock Text="执行中"
+                                   Classes="badge-text success"
+                                   FontSize="11.5"/>
+                      </Border>
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding SummaryText}"
+                               Classes="muted"
+                               TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis"/>
+
+                    <StackPanel Orientation="Horizontal" Spacing="18" Margin="0,2,0,0">
+                      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <icons:MaterialIcon Kind="BookOpenVariant" Width="13.5" Height="13.5"
+                                            Foreground="{DynamicResource TuiSubtle}" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding TargetMetaText}" Classes="muted" FontSize="11.5" VerticalAlignment="Center"/>
+                      </StackPanel>
+                      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <icons:MaterialIcon Kind="ClockOutline" Width="13.5" Height="13.5"
+                                            Foreground="{DynamicResource TuiSubtle}" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding NextRunText}" Classes="muted" FontSize="11.5" VerticalAlignment="Center"/>
+                      </StackPanel>
+                      <TextBlock Text="{Binding LastRunSummary}"
+                                 IsVisible="{Binding HasLastRunSummary}"
+                                 Classes="muted"
+                                 FontSize="11.5"
+                                 VerticalAlignment="Center"/>
+                    </StackPanel>
+                  </StackPanel>
+
+                  <!-- Right Actions: ... Flyout Menu + Enable Switch -->
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Button Classes="tui-btn ghost square"
+                            ToolTip.Tip="更多操作">
+                      <icons:MaterialIcon Kind="DotsHorizontal" Width="18" Height="18"/>
+                      <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                          <MenuItem Header="编辑"
+                                    x:CompileBindings="False"
+                                    Command="{Binding $parent[UserControl].DataContext.EditTaskCommand}"
+                                    CommandParameter="{Binding}">
+                            <MenuItem.Icon>
+                              <icons:MaterialIcon Kind="PencilOutline" Width="15" Height="15"/>
+                            </MenuItem.Icon>
+                          </MenuItem>
+                          <MenuItem Header="复制任务"
+                                    x:CompileBindings="False"
+                                    Command="{Binding $parent[UserControl].DataContext.DuplicateTaskCommand}"
+                                    CommandParameter="{Binding}">
+                            <MenuItem.Icon>
+                              <icons:MaterialIcon Kind="ContentCopy" Width="15" Height="15"/>
+                            </MenuItem.Icon>
+                          </MenuItem>
+                          <MenuItem Header="立即执行"
+                                    x:CompileBindings="False"
+                                    Command="{Binding $parent[UserControl].DataContext.RunTaskNowCommand}"
+                                    CommandParameter="{Binding}">
+                            <MenuItem.Icon>
+                              <icons:MaterialIcon Kind="PlayCircleOutline" Width="15" Height="15"/>
+                            </MenuItem.Icon>
+                          </MenuItem>
+                          <MenuItem Header="删除"
+                                    Foreground="{DynamicResource TuiDanger}"
+                                    x:CompileBindings="False"
+                                    Command="{Binding $parent[UserControl].DataContext.RequestDeleteTaskCommand}"
+                                    CommandParameter="{Binding}">
+                            <MenuItem.Icon>
+                              <icons:MaterialIcon Kind="DeleteOutline" Width="15" Height="15"
+                                                  Foreground="{DynamicResource TuiDanger}"/>
+                            </MenuItem.Icon>
+                          </MenuItem>
+                        </MenuFlyout>
+                      </Button.Flyout>
+                    </Button>
+
+                    <ctrl:TuiSwitch IsChecked="{Binding IsEnabled}"/>
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- Empty State Card -->
+        <Border Classes="tui-panel"
+                IsVisible="{Binding !HasTasks}"
+                Padding="32,48">
+          <StackPanel HorizontalAlignment="Center" Spacing="10">
+            <icons:MaterialIcon Kind="CalendarClockOutline" Width="32" Height="32"
+                                Foreground="{DynamicResource TuiSubtle}" HorizontalAlignment="Center"/>
+            <TextBlock Text="暂无匹配的定时任务"
+                       Classes="section-title"
+                       HorizontalAlignment="Center"/>
+            <TextBlock Text="点击右上角「+ 新建」，配置定时启动时间、账号与按序执行的课程队列。"
+                       Classes="muted"
+                       HorizontalAlignment="Center"/>
+            <Button Classes="tui-btn primary compact"
+                    Content="+ 新建定时任务"
+                    Command="{Binding CreateTaskCommand}"
+                    HorizontalAlignment="Center"
+                    Margin="0,6,0,0"/>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+
+    <!-- Delete Confirmation Modal (Travelto UI .tui-dialog) -->
+    <Grid IsVisible="{Binding HasPendingDeleteTask}"
+          Background="#59000000">
+      <Border Classes="tui-dialog"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Margin="16">
+        <StackPanel Spacing="16">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <Border Background="{DynamicResource TuiDangerBg}"
+                    CornerRadius="10"
+                    Width="38"
+                    Height="38"
+                    VerticalAlignment="Center">
+              <icons:MaterialIcon Kind="DeleteOutline"
+                                  Width="19"
+                                  Height="19"
+                                  Foreground="{DynamicResource TuiDanger}"/>
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+              <TextBlock Text="删除定时任务"
+                         FontSize="17"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource TuiText}"/>
+              <TextBlock Text="此操作不可恢复"
+                         FontSize="12.5"
+                         Foreground="{DynamicResource TuiSubtle}"/>
+            </StackPanel>
+          </Grid>
+
+          <TextBlock Text="{Binding DeleteConfirmMessage}"
+                     FontSize="13"
+                     LineHeight="20"
+                     Foreground="{DynamicResource TuiMuted}"
+                     TextWrapping="Wrap"/>
+
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="10"
+                      Margin="0,4,0,0">
+            <Button Classes="tui-btn outline"
+                    Content="取消"
+                    Command="{Binding CancelDeleteTaskCommand}"
+                    IsCancel="True"
+                    Padding="18,8"/>
+            <Button Classes="tui-btn danger"
+                    Content="确认删除"
+                    Command="{Binding ConfirmDeleteTaskCommand}"
+                    Padding="18,8"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

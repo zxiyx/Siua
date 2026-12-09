@@ -1,13 +1,14 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
-using System.Threading;
-using OpenAI;
+using System.Diagnostics;
 using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using OpenAI;
 using OpenAI.Chat;
 using Siua.Common;
 using Siua.Core;
-using System.Text.Json;
 using Siua.Interfaces;
 
 namespace Siua.Services;
@@ -19,12 +20,18 @@ public class AiControlService
     private readonly ILogService _logService;
     private static readonly SemaphoreSlim RequestGate = new(2, 2);
     private readonly CancellationToken _cancellationToken;
+    private readonly AiUsageService? _usageService;
 
-    public AiControlService(GlobalSettings globalSettings, ILogService logService, CancellationToken cancellationToken = default)
+    public AiControlService(
+        GlobalSettings globalSettings,
+        ILogService logService,
+        CancellationToken cancellationToken = default,
+        AiUsageService? usageService = null)
     {
         _globalSettings = globalSettings;
         _logService = logService;
         _cancellationToken = cancellationToken;
+        _usageService = usageService;
     }
 
     private const string ListeningInstruction =
@@ -90,6 +97,7 @@ public class AiControlService
             return null;
         }
 
+        var stopwatch = Stopwatch.StartNew();
         try
         {
             var messages = new List<Message>
@@ -99,11 +107,32 @@ public class AiControlService
             };
             var request = new ChatRequest(messages, _globalSettings.CurrentAi.ModelName, temperature: 0.1, frequencyPenalty: 0);
             var response = await client.ChatEndpoint.GetCompletionAsync(request, cancellationToken: _cancellationToken);
+            stopwatch.Stop();
+
+            int promptTokens = response.Usage?.PromptTokens ?? 0;
+            int completionTokens = response.Usage?.CompletionTokens ?? 0;
+            int totalTokens = response.Usage?.TotalTokens ?? (promptTokens + completionTokens);
+            _usageService?.RecordCall(new AiUsageCallRecord(
+                DateTimeOffset.Now,
+                promptTokens,
+                completionTokens,
+                totalTokens,
+                stopwatch.ElapsedMilliseconds,
+                IsSuccess: true));
+
             return response.FirstChoice.Message.Content.ToString();
         }
         catch (OperationCanceledException) when (_cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception exception)
         {
+            stopwatch.Stop();
+            _usageService?.RecordCall(new AiUsageCallRecord(
+                DateTimeOffset.Now,
+                0,
+                0,
+                0,
+                stopwatch.ElapsedMilliseconds,
+                IsSuccess: false));
             _logService.AddLog(LogLevel.Error, "AI", $"获取答案失败：{exception}");
             return null;
         }

@@ -1,0 +1,379 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Siua.ViewModels"
+             xmlns:co="using:Siua.Common"
+             xmlns:ctrl="using:Siua.Controls"
+             xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Siua.Views.Pages.ScheduledTaskEditorView"
+             x:DataType="vm:ScheduledTaskEditorViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="32,4,32,28" Spacing="16">
+      <!-- Top Navigation + Page Header -->
+      <StackPanel Spacing="10">
+        <Button Classes="tui-btn ghost compact"
+                Command="{Binding CancelCommand}"
+                HorizontalAlignment="Left"
+                Padding="8,4">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <icons:MaterialIcon Kind="ArrowLeft" Width="15" Height="15" VerticalAlignment="Center"/>
+            <TextBlock Text="返回定时任务" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+
+        <ctrl:TuiPageHeader Title="{Binding PageHeading}"
+                            Subtitle="{Binding PageSubheading}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="tui-btn outline compact"
+                    Content="取消"
+                    Command="{Binding CancelCommand}"/>
+            <Button Classes="tui-btn primary compact"
+                    Content="保存任务"
+                    Command="{Binding SaveTaskCommand}"/>
+          </StackPanel>
+        </ctrl:TuiPageHeader>
+      </StackPanel>
+
+      <!-- Validation Error Banner -->
+      <ctrl:TuiBanner IsVisible="{Binding HasValidationError}"
+                      Severity="Error"
+                      Message="{Binding ValidationError}"/>
+
+      <!-- Section 1: Basic Info -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <TextBlock Text="基本信息" Classes="section-title" Margin="20,16,20,12"/>
+          <Border Classes="tui-divider"/>
+
+          <Grid ColumnDefinitions="180,*" ColumnSpacing="16" Margin="20,14">
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+              <TextBlock Text="任务名称" Classes="field-label"/>
+              <TextBlock Text="用于区分不同的定时计划" Classes="muted" FontSize="11.5"/>
+            </StackPanel>
+            <TextBox Grid.Column="1"
+                     Text="{Binding TaskName}"
+                     PlaceholderText="例如：每晚高数与英语自动刷课"/>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <Grid ColumnDefinitions="180,*" ColumnSpacing="16" Margin="20,14">
+            <StackPanel VerticalAlignment="Center" Spacing="2">
+              <TextBlock Text="备注说明" Classes="field-label"/>
+              <TextBlock Text="选填；留空将自动显示课程摘要" Classes="muted" FontSize="11.5"/>
+            </StackPanel>
+            <TextBox Grid.Column="1"
+                     Text="{Binding TaskDescription}"
+                     PlaceholderText="例如：晚间 22:00 依次完成全部学习通课程并关机"/>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="启用该定时任务"
+                              Description="关闭后保留配置但不会按时间自动触发">
+            <ctrl:TuiSwitch IsChecked="{Binding IsEnabled}"/>
+          </ctrl:TuiSettingRow>
+        </StackPanel>
+      </Border>
+
+      <!-- Section 2: Schedule -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <Grid ColumnDefinitions="*,Auto" Margin="20,16,20,12">
+            <TextBlock Text="执行时间" Classes="section-title" VerticalAlignment="Center"/>
+            <Border Grid.Column="1" Classes="tui-badge info" VerticalAlignment="Center">
+              <TextBlock Text="{Binding NextRunPreviewText}" Classes="badge-text info" FontSize="11.5"/>
+            </Border>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="触发频率"
+                              Description="支持指定未来日期单次执行、每天固定时间或每周指定星期循环">
+            <Border Classes="tui-segments">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <Button Classes="tui-seg"
+                        Classes.active="{Binding IsOnceMode}"
+                        Content="指定日期（单次）"
+                        Command="{Binding SetRepeatModeCommand}"
+                        CommandParameter="Once"/>
+                <Button Classes="tui-seg"
+                        Classes.active="{Binding IsDailyMode}"
+                        Content="每天"
+                        Command="{Binding SetRepeatModeCommand}"
+                        CommandParameter="Daily"/>
+                <Button Classes="tui-seg"
+                        Classes.active="{Binding IsWeeklyMode}"
+                        Content="每周"
+                        Command="{Binding SetRepeatModeCommand}"
+                        CommandParameter="Weekly"/>
+              </StackPanel>
+            </Border>
+          </ctrl:TuiSettingRow>
+
+          <StackPanel IsVisible="{Binding IsOnceMode}">
+            <Border Classes="tui-divider"/>
+            <ctrl:TuiSettingRow Margin="20,14"
+                                Title="执行日期"
+                                Description="单次任务将在执行一次后自动关闭启用开关">
+              <CalendarDatePicker Width="220"
+                                  SelectedDate="{Binding OnceDate}"/>
+            </ctrl:TuiSettingRow>
+          </StackPanel>
+
+          <StackPanel IsVisible="{Binding IsWeeklyMode}">
+            <Border Classes="tui-divider"/>
+            <Grid ColumnDefinitions="180,*" ColumnSpacing="16" Margin="20,14">
+              <StackPanel VerticalAlignment="Center" Spacing="2">
+                <TextBlock Text="重复星期" Classes="field-label"/>
+                <TextBlock Text="选择每周自动执行的日期" Classes="muted" FontSize="11.5"/>
+              </StackPanel>
+              <ItemsControl Grid.Column="1" ItemsSource="{Binding Weekdays}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8"/>
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:WeekdayChoice">
+                    <Button Classes="tui-seg"
+                            Classes.active="{Binding IsSelected}"
+                            Content="{Binding Label}"
+                            x:CompileBindings="False"
+                            Command="{Binding $parent[UserControl].DataContext.ToggleWeekdayCommand}"
+                            CommandParameter="{Binding}"
+                            MinWidth="54"/>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Grid>
+          </StackPanel>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="触发时刻（24 小时制）"
+                              Description="到达该分钟时自动启动任务，若已有课程运行则安全跳过">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <NumericUpDown Width="96"
+                             Minimum="0" Maximum="23" Increment="1" FormatString="00"
+                             Value="{Binding HourValue}"/>
+              <TextBlock Text=":" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              <NumericUpDown Width="96"
+                             Minimum="0" Maximum="59" Increment="1" FormatString="00"
+                             Value="{Binding MinuteValue}"/>
+            </StackPanel>
+          </ctrl:TuiSettingRow>
+
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="快捷预设"
+                              Description="一键填充常用触发时间，可根据需要再微调">
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button Classes="tui-btn outline compact"
+                      Content="10 分钟后"
+                      Command="{Binding ApplyQuickPresetCommand}"
+                      CommandParameter="In10Min"/>
+              <Button Classes="tui-btn outline compact"
+                      Content="今晚 23:00"
+                      Command="{Binding ApplyQuickPresetCommand}"
+                      CommandParameter="Tonight23"/>
+              <Button Classes="tui-btn outline compact"
+                      Content="明早 08:00"
+                      Command="{Binding ApplyQuickPresetCommand}"
+                      CommandParameter="Tomorrow08"/>
+            </StackPanel>
+          </ctrl:TuiSettingRow>
+        </StackPanel>
+      </Border>
+
+      <!-- Section 3: Platform, Account & Sequential Course Queue -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <TextBlock Text="平台、账号与课程队列" Classes="section-title" Margin="20,16,20,12"/>
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="学习平台"
+                              Description="选择本次定时刷课所属平台">
+            <Border Classes="tui-segments">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <Button Classes="tui-seg"
+                        Classes.active="{Binding IsXueXiTongPlatform}"
+                        Content="学习通"
+                        Command="{Binding SetPlatformCommand}"
+                        CommandParameter="学习通"/>
+                <Button Classes="tui-seg"
+                        Classes.active="{Binding IsZhiHuiShuPlatform}"
+                        Content="智慧树"
+                        Command="{Binding SetPlatformCommand}"
+                        CommandParameter="智慧树"/>
+              </StackPanel>
+            </Border>
+          </ctrl:TuiSettingRow>
+
+          <Border Classes="tui-divider"/>
+
+          <StackPanel Margin="20,14" Spacing="10">
+            <ctrl:TuiSettingRow Title="使用已保存账号自动登录"
+                                Description="{Binding AccountStatusNote}">
+              <ctrl:TuiSwitch IsChecked="{Binding UseAutoLogin}"/>
+            </ctrl:TuiSettingRow>
+
+            <ComboBox IsVisible="{Binding UseAutoLogin}"
+                      ItemsSource="{Binding PlatformAccounts}"
+                      SelectedItem="{Binding SelectedAccount}"
+                      IsEnabled="{Binding CanSelectAccount}"
+                      PlaceholderText="请选择对应平台的登录账号"
+                      HorizontalAlignment="Stretch"/>
+          </StackPanel>
+
+          <Border Classes="tui-divider"/>
+
+          <!-- Available Courses Selection -->
+          <StackPanel Margin="20,14" Spacing="10">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="可选课程列表" Classes="field-label"/>
+                <TextBlock Text="勾选或粘贴课程链接；被选中的课程将按下方序号依次执行" Classes="muted" FontSize="11.5"/>
+              </StackPanel>
+              <Button Grid.Column="1" Classes="tui-btn ghost compact" Content="全选" Command="{Binding SelectAllCoursesCommand}"/>
+              <Button Grid.Column="2" Classes="tui-btn ghost compact" Content="清空" Command="{Binding ClearAllCoursesCommand}"/>
+            </Grid>
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <TextBox Text="{Binding NewCourseUrl}"
+                       PlaceholderText="粘贴新的课程学习页地址，点击右侧添加到当前平台课程库并加入队列"/>
+              <Button Grid.Column="1"
+                      Classes="tui-btn outline compact"
+                      Content="添加课程"
+                      Command="{Binding AddQuickCourseCommand}"/>
+            </Grid>
+
+            <Border Classes="tui-card" Padding="10,8" IsVisible="{Binding HasAvailableCourses}">
+              <ItemsControl ItemsSource="{Binding AvailableCourses}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ScheduledCourseCandidate">
+                    <CheckBox IsChecked="{Binding IsSelected}" Margin="4,4">
+                      <StackPanel Spacing="1">
+                        <TextBlock Text="{Binding DisplayTitle}"
+                                   FontWeight="SemiBold"
+                                   IsVisible="{Binding HasAlias}"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Url}"
+                                   Classes="mono"
+                                   TextTrimming="CharacterEllipsis"/>
+                      </StackPanel>
+                    </CheckBox>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Border>
+
+            <Border Classes="tui-card" Padding="14,12" IsVisible="{Binding !HasAvailableCourses}">
+              <TextBlock Text="当前平台还没有已保存的课程，请在上方直接粘贴课程链接或先前往「课程管理」添加。"
+                         Classes="muted" FontSize="12"/>
+            </Border>
+          </StackPanel>
+
+          <Border Classes="tui-divider"/>
+
+          <!-- Ordered Execution Queue -->
+          <StackPanel Margin="20,14" Spacing="10">
+            <StackPanel Spacing="2">
+              <TextBlock Text="按序执行队列" Classes="field-label"/>
+              <TextBlock Text="程序会先运行第 1 门课程，待其浏览器完全退出后再启动第 2 门，依次直到全部完成"
+                         Classes="muted" FontSize="11.5"/>
+            </StackPanel>
+
+            <Border Classes="tui-card" Padding="12,10" IsVisible="{Binding HasOrderedCourses}">
+              <ItemsControl ItemsSource="{Binding OrderedCourses}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:QueuedCourseEntry">
+                    <Grid ColumnDefinitions="36,*,Auto,Auto,Auto" ColumnSpacing="6" Margin="0,4">
+                      <Border Classes="tui-badge info" HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding OrderNumber}" Classes="badge-text info" FontWeight="SemiBold"/>
+                      </Border>
+                      <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding DisplayTitle}"
+                                   FontWeight="SemiBold"
+                                   IsVisible="{Binding HasAlias}"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Url}"
+                                   Classes="mono"
+                                   TextTrimming="CharacterEllipsis"/>
+                      </StackPanel>
+                      <Button Grid.Column="2"
+                              Classes="tui-btn ghost square"
+                              ToolTip.Tip="上移"
+                              x:CompileBindings="False"
+                              Command="{Binding $parent[UserControl].DataContext.MoveCourseUpCommand}"
+                              CommandParameter="{Binding}">
+                        <icons:MaterialIcon Kind="ArrowUp" Width="14" Height="14"/>
+                      </Button>
+                      <Button Grid.Column="3"
+                              Classes="tui-btn ghost square"
+                              ToolTip.Tip="下移"
+                              x:CompileBindings="False"
+                              Command="{Binding $parent[UserControl].DataContext.MoveCourseDownCommand}"
+                              CommandParameter="{Binding}">
+                        <icons:MaterialIcon Kind="ArrowDown" Width="14" Height="14"/>
+                      </Button>
+                      <Button Grid.Column="4"
+                              Classes="tui-btn ghost square"
+                              ToolTip.Tip="移出队列"
+                              x:CompileBindings="False"
+                              Command="{Binding $parent[UserControl].DataContext.RemoveQueuedCourseCommand}"
+                              CommandParameter="{Binding}">
+                        <icons:MaterialIcon Kind="Close" Width="14" Height="14" Foreground="{DynamicResource TuiDanger}"/>
+                      </Button>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </Border>
+
+            <Border Classes="tui-card" Padding="14,12" IsVisible="{Binding !HasOrderedCourses}">
+              <TextBlock Text="队列为空，请从上方勾选或添加至少 1 门课程。"
+                         Classes="muted" FontSize="12"/>
+            </Border>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Section 4: Post Completion Action -->
+      <Border Classes="tui-panel" Padding="0">
+        <StackPanel>
+          <TextBlock Text="全部课程完成后操作" Classes="section-title" Margin="20,16,20,12"/>
+          <Border Classes="tui-divider"/>
+
+          <ctrl:TuiSettingRow Margin="20,14"
+                              Title="任务收尾动作"
+                              Description="所有课程依次刷完并关闭浏览器后执行；关机前提供 30 秒倒计时，可随时在界面取消">
+            <Border Classes="tui-segments">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <Button Classes="tui-seg"
+                        Classes.active="{Binding IsPostActionNone}"
+                        Content="仅结束任务"
+                        Command="{Binding SetPostActionCommand}"
+                        CommandParameter="None"/>
+                <Button Classes="tui-seg"
+                        Classes.active="{Binding IsPostActionCloseApp}"
+                        Content="仅关闭程序"
+                        Command="{Binding SetPostActionCommand}"
+                        CommandParameter="CloseApp"/>
+                <Button Classes="tui-seg"
+                        Classes.active="{Binding IsPostActionShutdown}"
+                        Content="完成后关机"
+                        Command="{Binding SetPostActionCommand}"
+                        CommandParameter="ShutdownComputer"/>
+              </StackPanel>
+            </Border>
+          </ctrl:TuiSettingRow>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

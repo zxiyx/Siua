@@ -614,14 +614,14 @@ public sealed class XxtRunner
     {
         if (_liveCaptionsService is null)
         {
-            DisableAutoTest("已检测到听力音频，但实时字幕服务未初始化，已停止自动答题");
+            DisableAutoTest("已检测到听力音频，但音频识别服务未初始化，已停止自动答题");
             return null;
         }
 
         var env = _liveCaptionsService.CheckEnvironment();
         if (!env.IsSupported)
         {
-            DisableAutoTest($"已检测到听力音频，但当前环境不支持实时字幕：{env.UnsupportedReason}");
+            DisableAutoTest($"已检测到听力音频，但当前音频识别方案不可用（不支持实时字幕）：{env.UnsupportedReason}");
             return null;
         }
 

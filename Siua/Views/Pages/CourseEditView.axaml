@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Siua.ViewModels"
+             xmlns:co="using:Siua.Common"
              xmlns:ctrl="using:Siua.Controls"
              xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              x:Class="Siua.Views.Pages.CourseEditView"
@@ -9,17 +10,17 @@
     <!-- Header -->
     <ctrl:TuiPageHeader Grid.Row="0"
                         Title="课程管理"
-                        Subtitle="添加各平台课程链接，在「开始刷课」中勾选使用">
+                        Subtitle="添加各平台课程链接与自定义名称；首次打开课程时也会自动读取网页标题">
       <ListBox Classes="tui-segments"
                ItemsSource="{Binding Platforms}"
                SelectedItem="{Binding Settings.CurrentPlatform}"/>
     </ctrl:TuiPageHeader>
 
-    <!-- Panel 1: Add Course -->
+    <!-- Panel 1: Add Course & Edit Alias -->
     <Border Grid.Row="1" Classes="tui-panel" Padding="0">
       <StackPanel>
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,16,20,12">
-          <TextBlock Text="添加课程" Classes="section-title" VerticalAlignment="Center"/>
+          <TextBlock Text="添加课程与名称" Classes="section-title" VerticalAlignment="Center"/>
           <Grid Grid.Column="1" VerticalAlignment="Center">
             <TextBlock Text="{Binding CourseValidationMessage}"
                        IsVisible="{Binding !IsCourseInputError}"
@@ -33,14 +34,25 @@
 
         <Border Classes="tui-divider"/>
 
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="20,14">
-          <TextBox Text="{Binding NewCourse}"
-                   PlaceholderText="粘贴进入课程学习页后的完整 HTTP(S) 地址：https://..."/>
-          <Button Grid.Column="1"
-                  Classes="tui-btn primary compact"
-                  Content="添加课程"
-                  Command="{Binding AddCourseCommand}"/>
-        </Grid>
+        <StackPanel Margin="20,14" Spacing="10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBox Text="{Binding NewCourse}"
+                     PlaceholderText="粘贴进入课程学习页后的完整 HTTP(S) 地址：https://..."/>
+            <Button Grid.Column="1"
+                    Classes="tui-btn primary compact"
+                    Content="添加课程"
+                    Command="{Binding AddCourseCommand}"/>
+          </Grid>
+
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBox Text="{Binding NewCourseAlias}"
+                     PlaceholderText="课程备注名称（可选，如：大学英语二；选中下方已有课程也可直接修改并保存）"/>
+            <Button Grid.Column="1"
+                    Classes="tui-btn outline compact"
+                    Content="保存名称"
+                    Command="{Binding SaveSelectedAliasCommand}"/>
+          </Grid>
+        </StackPanel>
       </StackPanel>
     </Border>
 
@@ -59,23 +71,32 @@
         <Border Grid.Row="1" Classes="tui-divider"/>
 
         <Grid Grid.Row="2" Margin="12,8">
-          <ListBox ItemsSource="{Binding Settings.Courses}"
-                   SelectedItem="{Binding SelectedCourse}"
+          <ListBox ItemsSource="{Binding CourseItems}"
+                   SelectedItem="{Binding SelectedCourseItem}"
                    Classes="tui-list"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="x:String">
+              <DataTemplate x:DataType="co:CourseChoice">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                   <icons:MaterialIcon Kind="LinkVariant" Width="15" Height="15"
                                       Foreground="{DynamicResource TuiSubtle}" VerticalAlignment="Center"/>
-                  <TextBlock Grid.Column="1" Text="{Binding}" Classes="mono"
-                             TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                             ToolTip.Tip="{Binding}" VerticalAlignment="Center"/>
+                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding DisplayTitle}"
+                               FontWeight="SemiBold"
+                               IsVisible="{Binding HasAlias}"
+                               TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Url}"
+                               Classes="mono"
+                               TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding Url}"/>
+                  </StackPanel>
                   <Button Grid.Column="2"
                           Classes="tui-btn ghost square"
                           x:CompileBindings="False"
                           Command="{Binding $parent[UserControl].DataContext.RemoveSpecificCourseCommand}"
-                          CommandParameter="{Binding}"
+                          CommandParameter="{Binding Url}"
                           ToolTip.Tip="移除此课程"
                           VerticalAlignment="Center">
                     <icons:MaterialIcon Kind="DeleteOutline" Width="16" Height="16"

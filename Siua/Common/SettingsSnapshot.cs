@@ -27,9 +27,18 @@ internal sealed class SettingsSnapshot
     public bool AutoTest { get; set; }
     public bool RandomTest { get; set; }
     public bool EnableListeningTranscription { get; set; }
+    public string AudioRecognitionProvider { get; set; } = string.Empty;
+    public string BrowserCaptionTarget { get; set; } = "Auto";
     public bool HideLiveCaptionsWindow { get; set; } = true;
     public int LiveCaptionsTailDelayMs { get; set; } = 2000;
     public bool AutoStopLiveCaptionsAfterTest { get; set; }
+    public ScheduledTaskItem[] ScheduledTasks { get; set; } = [];
+    public bool MinimizeToTrayOnClose { get; set; }
+    public bool PreventSleepWhileActive { get; set; } = true;
+    public double WindowWidth { get; set; } = 1240;
+    public double WindowHeight { get; set; } = 820;
+    public bool WindowMaximized { get; set; }
+    public Dictionary<string, string> CourseAliases { get; set; } = [];
     public bool UseChinaMirrorAcceleration { get; set; } = true;
     public string ProxyUrl { get; set; } = string.Empty;
     public string ProxyPort { get; set; } = string.Empty;

@@ -62,19 +62,28 @@
                   <!-- Single Course List -->
                   <ListBox IsVisible="{Binding ShowSingleCoursePicker}"
                            Classes="tui-list"
-                           ItemsSource="{Binding Settings.Courses}"
-                           SelectedItem="{Binding SelectedCourse}"
+                           ItemsSource="{Binding CourseChoices}"
+                           SelectedItem="{Binding SelectedSingleCourseChoice}"
                            Margin="12,8"
                            MaxHeight="220"
                            ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemTemplate>
-                      <DataTemplate x:DataType="x:String">
+                      <DataTemplate x:DataType="co:CourseChoice">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                           <icons:MaterialIcon Kind="LinkVariant" Width="15" Height="15"
                                               Foreground="{DynamicResource TuiSubtle}" VerticalAlignment="Center"/>
-                          <TextBlock Grid.Column="1" Text="{Binding}" Classes="mono"
-                                     TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                     ToolTip.Tip="{Binding}" VerticalAlignment="Center"/>
+                          <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding DisplayTitle}"
+                                       FontWeight="SemiBold"
+                                       IsVisible="{Binding HasAlias}"
+                                       TextWrapping="NoWrap"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Url}"
+                                       Classes="mono"
+                                       TextWrapping="NoWrap"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding Url}"/>
+                          </StackPanel>
                         </Grid>
                       </DataTemplate>
                     </ListBox.ItemTemplate>
@@ -92,11 +101,18 @@
                               <CheckBox IsChecked="{Binding IsSelected}"
                                         HorizontalAlignment="Stretch"
                                         HorizontalContentAlignment="Stretch">
-                                <TextBlock Text="{Binding Url}"
-                                           Classes="mono"
-                                           TextWrapping="NoWrap"
-                                           TextTrimming="CharacterEllipsis"
-                                           ToolTip.Tip="{Binding Url}"/>
+                                <StackPanel Spacing="1">
+                                  <TextBlock Text="{Binding DisplayTitle}"
+                                             FontWeight="SemiBold"
+                                             IsVisible="{Binding HasAlias}"
+                                             TextWrapping="NoWrap"
+                                             TextTrimming="CharacterEllipsis"/>
+                                  <TextBlock Text="{Binding Url}"
+                                             Classes="mono"
+                                             TextWrapping="NoWrap"
+                                             TextTrimming="CharacterEllipsis"
+                                             ToolTip.Tip="{Binding Url}"/>
+                                </StackPanel>
                               </CheckBox>
                             </Border>
                             <Border Classes="tui-divider"/>
@@ -368,7 +384,7 @@
 
             <Border Classes="tui-divider"/>
 
-            <ctrl:TuiSettingRow Margin="20,14" Title="英语听力实时字幕" Description="{Binding ListeningTranscriptionDescription}">
+            <ctrl:TuiSettingRow Margin="20,14" Title="英语听力音频识别" Description="{Binding ListeningTranscriptionDescription}">
               <ctrl:TuiSwitch IsChecked="{Binding Settings.EnableListeningTranscription}"
                               IsEnabled="{Binding IsLiveCaptionsSupported}"/>
             </ctrl:TuiSettingRow>
@@ -383,9 +399,9 @@
 
             <Border Classes="tui-divider"/>
 
-            <ctrl:TuiSettingRow Margin="20,14" Title="实时字幕服务" Description="在独立页面检测 Win11 环境、配置窗口隐藏与测试识别">
+            <ctrl:TuiSettingRow Margin="20,14" Title="音频识别服务" Description="在独立页面切换浏览器/Win11 识别方案、配置隐藏浮窗与实时测试">
               <Button Classes="tui-btn outline compact"
-                      Content="管理环境"
+                      Content="管理方案"
                       Command="{Binding NavigateToLiveCaptionsCommand}"/>
             </ctrl:TuiSettingRow>
           </StackPanel>

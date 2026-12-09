@@ -4,8 +4,10 @@ IUIAutomationElement
 IUIAutomationCondition
 IUIAutomationElementArray
 UIA_PROPERTY_ID
+UIA_CONTROLTYPE_ID
 TreeScope
 FindWindow
+EnumWindows
 IsWindow
 IsWindowVisible
 ShowWindow
@@ -14,9 +16,15 @@ GetWindowRect
 GetWindowLong
 SetWindowLong
 GetWindowThreadProcessId
+GetClassName
+GetWindowText
+GetWindowTextLength
 PostMessage
 SysFreeString
+SetThreadExecutionState
+EXECUTION_STATE
 WINDOW_EX_STYLE
 WM_CLOSE
+
 
 

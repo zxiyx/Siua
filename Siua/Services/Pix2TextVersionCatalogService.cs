@@ -45,7 +45,7 @@ public sealed class Pix2TextVersionCatalogService : IDisposable
             : new HttpClient(handler, disposeHandler: false);
         _httpClient.Timeout = RequestTimeout;
         _httpClient.DefaultRequestHeaders.UserAgent.Clear();
-        _httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Siua", "2.0.1"));
+        _httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Siua", "1.2.2"));
         _httpClient.DefaultRequestHeaders.Accept.Clear();
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }

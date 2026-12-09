@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Styling;
 using Microsoft.Extensions.DependencyInjection;
 using Siua.Common;
@@ -115,7 +116,7 @@ public partial class App : Application
             var services = new ServiceCollection();
             services.AddSingleton(desktop);
             var views = ConfigureViews(services);
-            var provider = ConfigureServices(services);
+            var provider = ConfigureServices(services, desktop);
             var settings = provider.GetRequiredService<GlobalSettings>();
             settings.UiThreadInvoker = action =>
             {
@@ -127,8 +128,16 @@ public partial class App : Application
             ApplyTheme(settings.ThemeMode);
             ApplyAccent(settings.AccentColor);
             DataTemplates.Add(new ViewLocator(views));
-            desktop.MainWindow = views.CreateView<MainViewModel>(provider) as Window;
-            desktop.Exit += (_, _) => provider.Dispose();
+            var mainWindow = views.CreateView<MainViewModel>(provider) as Window;
+            desktop.MainWindow = mainWindow;
+            provider.GetRequiredService<ScheduledTaskService>().Start();
+            provider.GetRequiredService<PowerKeepAwakeService>().Start();
+            var trayIcon = ConfigureTrayIcon(mainWindow, provider, desktop);
+            desktop.Exit += (_, _) =>
+            {
+                trayIcon?.Dispose();
+                provider.Dispose();
+            };
         }
         else if (ApplicationLifetime is ISingleViewApplicationLifetime singleView)
         {
@@ -159,6 +168,8 @@ public partial class App : Application
             .AddView<CourseEditView, CourseEditViewModel>(services)
             .AddView<AccountEditView, AccountEditViewModel>(services)
             .AddView<StartView, StartViewModel>(services)
+            .AddView<ScheduledTasksView, ScheduledTasksViewModel>(services)
+            .AddView<ScheduledTaskEditorView, ScheduledTaskEditorViewModel>(services)
             .AddView<Pix2TextView, Pix2TextViewModel>(services)
             .AddView<LiveCaptionsView, LiveCaptionsViewModel>(services)
             .AddView<AboutView, AboutViewModel>(services)
@@ -167,9 +178,10 @@ public partial class App : Application
             .AddView<LogView, LogViewModel>(services);
     }
 
-    private static ServiceProvider ConfigureServices(ServiceCollection services)
+    private static ServiceProvider ConfigureServices(ServiceCollection services, IClassicDesktopStyleApplicationLifetime? desktop = null)
     {
         services.AddSingleton<PageNavigationService>();
+        services.AddSingleton<ToastService>();
         services.AddSingleton<GlobalSettings>(sp =>
         {
             var gs = new GlobalSettings();
@@ -178,11 +190,14 @@ public partial class App : Application
         });
         services.AddSingleton<Pix2TextService>();
         services.AddSingleton(sp => new Pix2TextVersionCatalogService(sp.GetRequiredService<GlobalSettings>()));
+        services.AddSingleton<AiUsageService>(sp => new AiUsageService(sp.GetRequiredService<GlobalSettings>().StorageDirectory));
         services.AddSingleton<AiControlService>();
         services.AddSingleton<ApiConnectionService>();
         services.AddSingleton<UpdateCheckService>();
         services.AddSingleton<ILogService, LogService>();
-        services.AddSingleton<ILiveCaptionsService, LiveCaptionsService>();
+        services.AddSingleton<ILiveCaptionsService>(sp => new LiveCaptionsService(
+            sp.GetRequiredService<ILogService>(),
+            sp.GetRequiredService<GlobalSettings>()));
         services.AddSingleton(ActiveBrowserRegistry.Default);
         services.AddSingleton<ICoreService, CoreService>();
         services.AddSingleton<CourseTaskScheduler>(sp => new CourseTaskScheduler(
@@ -190,7 +205,89 @@ public partial class App : Application
             sp.GetRequiredService<ILogService>(),
             sp.GetRequiredService<Pix2TextService>(),
             sp.GetRequiredService<ActiveBrowserRegistry>(),
-            sp.GetRequiredService<ILiveCaptionsService>()));
+            sp.GetRequiredService<ILiveCaptionsService>(),
+            sp.GetRequiredService<AiUsageService>()));
+        services.AddSingleton<ScheduledTaskService>(sp => new ScheduledTaskService(
+            sp.GetRequiredService<GlobalSettings>(),
+            sp.GetRequiredService<ILogService>(),
+            (snapshot, taskLog, label, token) => new CoreService(
+                taskLog,
+                snapshot,
+                sp.GetRequiredService<Pix2TextService>(),
+                new AiControlService(snapshot, taskLog, token, sp.GetRequiredService<AiUsageService>()),
+                sp.GetRequiredService<ActiveBrowserRegistry>(),
+                label,
+                sp.GetRequiredService<ILiveCaptionsService>()),
+            isExternalBusy: () => sp.GetRequiredService<CourseTaskScheduler>().IsRunning,
+            requestAppShutdown: desktop is null
+                ? null
+                : () => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (desktop.MainWindow is MainView mv)
+                        mv.RequestForceExit();
+                    else
+                        desktop.Shutdown();
+                })));
+        services.AddSingleton<PowerKeepAwakeService>();
         return services.BuildServiceProvider();
+    }
+
+    private TrayIcon? ConfigureTrayIcon(
+        Window? mainWindow,
+        IServiceProvider provider,
+        IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        try
+        {
+            var iconUri = new Uri("avares://Siua/Assets/siua.ico");
+            using var iconStream = AssetLoader.Open(iconUri);
+            var trayMenu = new NativeMenu();
+
+            var showItem = new NativeMenuItem("打开主界面");
+            showItem.Click += (_, _) => RestoreMainWindow(mainWindow);
+            trayMenu.Items.Add(showItem);
+
+            var scheduleItem = new NativeMenuItem("定时任务");
+            scheduleItem.Click += (_, _) =>
+            {
+                RestoreMainWindow(mainWindow);
+                provider.GetRequiredService<PageNavigationService>().RequestNavigation<ScheduledTasksViewModel>();
+            };
+            trayMenu.Items.Add(scheduleItem);
+
+            trayMenu.Items.Add(new NativeMenuItemSeparator());
+
+            var exitItem = new NativeMenuItem("退出 Siua");
+            exitItem.Click += (_, _) =>
+            {
+                if (mainWindow is MainView mv)
+                    mv.RequestForceExit();
+                desktop.Shutdown();
+            };
+            trayMenu.Items.Add(exitItem);
+
+            var trayIcon = new TrayIcon
+            {
+                Icon = new WindowIcon(iconStream),
+                ToolTipText = "Siua",
+                Menu = trayMenu,
+                IsVisible = true
+            };
+            trayIcon.Clicked += (_, _) => RestoreMainWindow(mainWindow);
+            TrayIcon.SetIcons(this, [trayIcon]);
+            return trayIcon;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void RestoreMainWindow(Window? window)
+    {
+        if (window is MainView mv)
+            mv.RestoreFromTray();
+        else
+            window?.Activate();
     }
 }

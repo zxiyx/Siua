@@ -130,8 +130,8 @@ public partial class StartViewModel : PageBase
     private readonly Pix2TextService _pix2TextService;
     private readonly PageNavigationService _pageNavigationService;
     private readonly ILiveCaptionsService? _liveCaptionsService;
-    public bool IsLiveCaptionsSupported { get; }
-    public string ListeningTranscriptionDescription { get; }
+    [ObservableProperty] private bool _isLiveCaptionsSupported;
+    [ObservableProperty] private string _listeningTranscriptionDescription = string.Empty;
     private readonly Dictionary<string, string> _selectedCourseByPlatform =
         new(StringComparer.Ordinal);
     private ObservableCollection<string> _observedCourses;
@@ -150,6 +150,11 @@ public partial class StartViewModel : PageBase
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(StartRunningCommand))]
     private string? _selectedCourse;
+
+    [ObservableProperty]
+    private CourseChoice? _selectedSingleCourseChoice;
+
+    private bool _syncingSingleCourse;
     public bool IsSelectedPlatformSupported => LearningPlatformCatalog.IsSupported(SelectedPlatform);
     public bool HasConfiguredCourse => Settings.Courses.Count > 0;
     public string PlatformAvailabilityText => !IsSelectedPlatformSupported
@@ -168,13 +173,7 @@ public partial class StartViewModel : PageBase
     {
         _settings = globalSettings;
         _liveCaptionsService = liveCaptionsService;
-        var liveEnv = _liveCaptionsService?.CheckEnvironment();
-        IsLiveCaptionsSupported = liveEnv?.IsSupported ?? false;
-        ListeningTranscriptionDescription = IsLiveCaptionsSupported
-            ? "遇到学习通英语听力题时自动播放音频，拦截 Windows 11 实时字幕并与题目一并发送给 AI"
-            : liveEnv?.UnsupportedReason ?? "仅支持 Windows 11（22H2 及以上），当前系统不可用";
-        if (!IsLiveCaptionsSupported && _settings.EnableListeningTranscription)
-            _settings.EnableListeningTranscription = false;
+        RefreshLiveCaptionsCapability();
         _selectedPlatform = LearningPlatformCatalog.IsSupported(globalSettings.CurrentPlatform)
             ? globalSettings.CurrentPlatform
             : LearningPlatformCatalog.XueXiTong;
@@ -199,6 +198,7 @@ public partial class StartViewModel : PageBase
         _observedCourses = Settings.Courses;
         _observedCourses.CollectionChanged += OnCoursesChanged;
         Settings.PropertyChanged += OnSettingsPropertyChanged;
+        Settings.CourseAliasesChanged += RefreshCourseChoices;
         _observedLogin = Settings.Login;
         _observedLogin.PropertyChanged += OnLoginChanged;
         Settings.Accounts.CollectionChanged += (_, _) => RefreshLoginAccounts();
@@ -241,6 +241,36 @@ public partial class StartViewModel : PageBase
             _selectedCourseByPlatform.Remove(SelectedPlatform);
         else
             _selectedCourseByPlatform[SelectedPlatform] = value;
+
+        if (!_syncingSingleCourse)
+        {
+            _syncingSingleCourse = true;
+            try
+            {
+                SelectedSingleCourseChoice = CourseChoices.FirstOrDefault(c => string.Equals(c.Url, value, StringComparison.Ordinal));
+            }
+            finally
+            {
+                _syncingSingleCourse = false;
+            }
+        }
+    }
+
+    partial void OnSelectedSingleCourseChoiceChanged(CourseChoice? value)
+    {
+        if (_syncingSingleCourse)
+            return;
+
+        _syncingSingleCourse = true;
+        try
+        {
+            if (value is not null)
+                SelectedCourse = value.Url;
+        }
+        finally
+        {
+            _syncingSingleCourse = false;
+        }
     }
 
     partial void OnIsRunningChanged(bool value)
@@ -769,9 +799,18 @@ public partial class StartViewModel : PageBase
         CourseChoices.Clear();
         foreach (var url in Settings.Courses)
         {
-            var choice = new CourseChoice(url) { IsSelected = selected.Contains(url) };
+            var choice = new CourseChoice(url, Settings.GetCourseAlias(url)) { IsSelected = selected.Contains(url) };
             choice.PropertyChanged += OnCourseChoiceChanged;
             CourseChoices.Add(choice);
+        }
+        _syncingSingleCourse = true;
+        try
+        {
+            SelectedSingleCourseChoice = CourseChoices.FirstOrDefault(c => string.Equals(c.Url, SelectedCourse, StringComparison.Ordinal));
+        }
+        finally
+        {
+            _syncingSingleCourse = false;
         }
         OnPropertyChanged(nameof(SelectedCourseCount));
         OnPropertyChanged(nameof(SelectionSummary));
@@ -865,7 +904,11 @@ public partial class StartViewModel : PageBase
         if (eventArgs.PropertyName is nameof(GlobalSettings.AutoTest) or nameof(GlobalSettings.RandomTest))
             OnPropertyChanged(nameof(StrategyModeSummary));
         if (eventArgs.PropertyName is nameof(GlobalSettings.VideoPlayRate) or nameof(GlobalSettings.IsMuted) or nameof(GlobalSettings.TryFinishVideo))
+        {
             OnPropertyChanged(nameof(StrategyVideoSummary));
+            if (eventArgs.PropertyName == nameof(GlobalSettings.IsMuted))
+                RefreshLiveCaptionsCapability();
+        }
         if (eventArgs.PropertyName is nameof(GlobalSettings.JumpCompleted) or nameof(GlobalSettings.ChapterJumpInterval))
             OnPropertyChanged(nameof(StrategyFlowSummary));
         if (eventArgs.PropertyName == nameof(GlobalSettings.Login))
@@ -875,6 +918,8 @@ public partial class StartViewModel : PageBase
             _observedLogin.PropertyChanged += OnLoginChanged;
             RefreshLoginAccounts();
         }
+        if (eventArgs.PropertyName is nameof(GlobalSettings.AudioRecognitionProvider) or nameof(GlobalSettings.BrowserCaptionTarget))
+            RefreshLiveCaptionsCapability();
         if (eventArgs.PropertyName != nameof(GlobalSettings.Courses))
             return;
 
@@ -889,6 +934,26 @@ public partial class StartViewModel : PageBase
         OnPropertyChanged(nameof(SelectionSummary));
         OnPropertyChanged(nameof(PlatformAvailabilityText));
         StartRunningCommand.NotifyCanExecuteChanged();
+    }
+
+    private void RefreshLiveCaptionsCapability()
+    {
+        var liveEnv = _liveCaptionsService?.CheckEnvironment();
+        IsLiveCaptionsSupported = liveEnv?.IsSupported ?? false;
+        if (IsLiveCaptionsSupported)
+        {
+            var modeName = Settings.AudioRecognitionProvider == AudioRecognitionProviders.BrowserLiveCaption
+                ? "浏览器实时字幕（Win10/11）"
+                : "Win11 系统实时字幕";
+            var muteNote = Settings.IsMuted ? "（普通视频仍保持静音，听力题会自动临时放声识别）" : string.Empty;
+            ListeningTranscriptionDescription = $"遇到学习通英语听力题时自动播放音频，使用「{modeName}」提取文本并与题目一并发送给 AI{muteNote}";
+        }
+        else
+        {
+            ListeningTranscriptionDescription = liveEnv?.UnsupportedReason ?? "当前环境不支持所选音频识别方案，可在「音频识别」页面切换方案";
+            if (Settings.EnableListeningTranscription)
+                Settings.EnableListeningTranscription = false;
+        }
     }
 
     private void RefreshSelectedCourse()

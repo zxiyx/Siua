@@ -28,6 +28,8 @@ public class LogService:ILogService
         _errorLogPath = Path.Combine(runtimeDirectory, "Log", "Log.txt");
     }
 
+    public string LogDirectory => Path.GetDirectoryName(_errorLogPath) ?? AppContext.BaseDirectory;
+
     public event Action<LogEntry>? OnLogAdded;
     
     public event Action? OnLogCleared;

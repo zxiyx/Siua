@@ -123,6 +123,28 @@
           </StackPanel>
         </Border>
 
+        <!-- Panel 2.5: Window & Background Behavior -->
+        <Border Classes="tui-panel" Padding="0">
+          <StackPanel>
+            <TextBlock Text="窗口与后台" Classes="section-title" Margin="20,16,20,12"/>
+            <Border Classes="tui-divider"/>
+
+            <ctrl:TuiSettingRow Margin="20,14"
+                                Title="关闭窗口时最小化到系统托盘"
+                                Description="点击右上角关闭按钮时不退出程序，隐藏到系统托盘继续执行后台或定时任务">
+              <ctrl:TuiSwitch IsChecked="{Binding Settings.MinimizeToTrayOnClose}"/>
+            </ctrl:TuiSettingRow>
+
+            <Border Classes="tui-divider"/>
+
+            <ctrl:TuiSettingRow Margin="20,14"
+                                Title="挂机期间阻止系统自动休眠"
+                                Description="有刷课任务运行或有已启用的定时任务等待触发时，自动阻止系统进入睡眠">
+              <ctrl:TuiSwitch IsChecked="{Binding Settings.PreventSleepWhileActive}"/>
+            </ctrl:TuiSettingRow>
+          </StackPanel>
+        </Border>
+
         <!-- Panel 3: Quick Navigation Rows -->
         <Border Classes="tui-panel" Padding="0">
           <StackPanel>
