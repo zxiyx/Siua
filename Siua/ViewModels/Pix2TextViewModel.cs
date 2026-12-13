@@ -34,17 +34,20 @@ public partial class Pix2TextViewModel : PageBase
     private readonly GlobalSettings _settings;
     private readonly Pix2TextService _pix2TextService;
     private readonly Pix2TextVersionCatalogService _catalogService;
+    private readonly ToastService? _toastService;
     private bool _initialized;
 
     public Pix2TextViewModel(
         GlobalSettings settings,
         Pix2TextService pix2TextService,
-        Pix2TextVersionCatalogService catalogService)
+        Pix2TextVersionCatalogService catalogService,
+        ToastService? toastService = null)
         : base("Pix2Text 环境", MaterialIconKind.CubeOutline, 4)
     {
         _settings = settings;
         _pix2TextService = pix2TextService;
         _catalogService = catalogService;
+        _toastService = toastService;
 
         _pix2TextService.ProgressChanged += OnServiceProgressChanged;
         _pix2TextService.StateChanged += OnServiceStateChanged;
@@ -64,6 +67,12 @@ public partial class Pix2TextViewModel : PageBase
     [NotifyCanExecuteChangedFor(nameof(StartServiceCommand))]
     [NotifyCanExecuteChangedFor(nameof(StopServiceCommand))]
     [NotifyCanExecuteChangedFor(nameof(RepairEnvironmentCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DownloadUvCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RepairUvCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DownloadPythonCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RepairPythonCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DownloadDependenciesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RepairDependenciesCommand))]
     [NotifyCanExecuteChangedFor(nameof(DownloadVersionCommand))]
     [NotifyCanExecuteChangedFor(nameof(UninstallRuntimeCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveLocalUvCommand))]
@@ -75,6 +84,12 @@ public partial class Pix2TextViewModel : PageBase
     [NotifyCanExecuteChangedFor(nameof(StartServiceCommand))]
     [NotifyCanExecuteChangedFor(nameof(StopServiceCommand))]
     [NotifyCanExecuteChangedFor(nameof(RepairEnvironmentCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DownloadUvCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RepairUvCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DownloadPythonCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RepairPythonCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DownloadDependenciesCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RepairDependenciesCommand))]
     [NotifyCanExecuteChangedFor(nameof(DownloadVersionCommand))]
     [NotifyCanExecuteChangedFor(nameof(UninstallRuntimeCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveLocalUvCommand))]
@@ -100,6 +115,11 @@ public partial class Pix2TextViewModel : PageBase
     public bool HasErrorMessage => !string.IsNullOrWhiteSpace(ErrorMessage);
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNoticeMessage))]
+    private string _noticeMessage = string.Empty;
+    public bool HasNoticeMessage => !string.IsNullOrWhiteSpace(NoticeMessage);
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ServiceBadgeText))]
     private bool _isServiceRunning;
 
@@ -117,6 +137,8 @@ public partial class Pix2TextViewModel : PageBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(UvBadgeText))]
+    [NotifyPropertyChangedFor(nameof(PythonDownloadToolTip))]
+    [NotifyPropertyChangedFor(nameof(DependenciesDownloadToolTip))]
     private bool _isUvInstalled;
 
     [ObservableProperty]
@@ -128,8 +150,19 @@ public partial class Pix2TextViewModel : PageBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PythonBadgeText))]
+    [NotifyPropertyChangedFor(nameof(DependenciesDownloadToolTip))]
     [NotifyCanExecuteChangedFor(nameof(UninstallRuntimeCommand))]
     private bool _isPythonInstalled;
+
+    public string PythonDownloadToolTip => IsUvInstalled
+        ? "下载安装 Python 3.11 独立虚拟环境"
+        : "需先安装 uv 包管理工具，才能下载 Python 3.11";
+
+    public string DependenciesDownloadToolTip => !IsUvInstalled
+        ? "需先安装 uv 和 Python 3.11，才能下载核心识别依赖"
+        : !IsPythonInstalled
+            ? "需先安装 Python 3.11，才能下载核心识别依赖"
+            : "下载安装 Pix2Text 核心识别依赖";
 
     [ObservableProperty] private string _pythonSubtitle;
     public string PythonBadgeText => IsPythonInstalled ? "已下载" : "未下载";
@@ -167,6 +200,7 @@ public partial class Pix2TextViewModel : PageBase
         if (IsRefreshing)
             return;
 
+        NoticeMessage = string.Empty;
         IsRefreshing = true;
         IsLoadingAvailableVersions = true;
         OperationTitle = "正在刷新 Pix2Text 环境状态";
@@ -202,6 +236,7 @@ public partial class Pix2TextViewModel : PageBase
     public async Task StartServiceAsync()
     {
         ErrorMessage = string.Empty;
+        NoticeMessage = string.Empty;
         IsBusy = true;
         IsStartingService = true;
         OperationTitle = "正在启动 Pix2Text 本地服务";
@@ -236,6 +271,7 @@ public partial class Pix2TextViewModel : PageBase
     public async Task StopServiceAsync()
     {
         ErrorMessage = string.Empty;
+        NoticeMessage = string.Empty;
         IsBusy = true;
         OperationTitle = "正在停止 Pix2Text 服务";
         OperationStatus = "清理托管进程与端口连接…";
@@ -260,20 +296,156 @@ public partial class Pix2TextViewModel : PageBase
     }
 
     [RelayCommand(CanExecute = nameof(CanRunEnvironmentAction))]
+    public Task DownloadUvAsync() =>
+        RunComponentInstallAsync(
+            title: "正在下载安装 uv",
+            status: "准备 uv 包管理工具…",
+            action: () => _pix2TextService.InstallUvAsync(forceReinstall: false));
+
+    [RelayCommand(CanExecute = nameof(CanRunEnvironmentAction))]
+    public Task RepairUvAsync() =>
+        RunComponentInstallAsync(
+            title: "正在修复 uv",
+            status: "重新下载并校验 uv 包管理工具…",
+            action: () => _pix2TextService.InstallUvAsync(forceReinstall: true));
+
+    [RelayCommand(CanExecute = nameof(CanRunEnvironmentAction))]
+    public Task DownloadPythonAsync()
+    {
+        if (!IsUvInstalled)
+        {
+            ShowPrerequisiteNotice("请先安装 uv 包管理工具，再下载 Python 3.11 运行环境。");
+            return Task.CompletedTask;
+        }
+
+        return RunComponentInstallAsync(
+            title: "正在下载安装 Python 3.11",
+            status: "通过 uv 下载并创建独立虚拟环境…",
+            action: () => _pix2TextService.InstallPythonAsync(forceReinstall: false));
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunEnvironmentAction))]
+    public Task RepairPythonAsync()
+    {
+        if (!IsUvInstalled)
+        {
+            ShowPrerequisiteNotice("请先安装 uv 包管理工具，再修复 Python 3.11 运行环境。");
+            return Task.CompletedTask;
+        }
+
+        return RunComponentInstallAsync(
+            title: "正在修复 Python 3.11 环境",
+            status: "通过 uv 校验或配置独立虚拟环境…",
+            action: () => _pix2TextService.InstallPythonAsync(forceReinstall: true));
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunEnvironmentAction))]
+    public Task DownloadDependenciesAsync()
+    {
+        if (!IsUvInstalled)
+        {
+            ShowPrerequisiteNotice("请先安装 uv 包管理工具和 Python 3.11，再下载核心识别依赖。");
+            return Task.CompletedTask;
+        }
+
+        if (!IsPythonInstalled)
+        {
+            ShowPrerequisiteNotice("请先安装 Python 3.11 运行环境，再下载核心识别依赖。");
+            return Task.CompletedTask;
+        }
+
+        return InstallDependenciesTargetAsync(Pix2TextVersionCatalogService.RecommendedVersion, forceReinstall: false);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunEnvironmentAction))]
+    public Task RepairDependenciesAsync()
+    {
+        if (!IsUvInstalled)
+        {
+            ShowPrerequisiteNotice("请先安装 uv 包管理工具和 Python 3.11，再修复核心识别依赖。");
+            return Task.CompletedTask;
+        }
+
+        if (!IsPythonInstalled)
+        {
+            ShowPrerequisiteNotice("请先安装 Python 3.11 运行环境，再修复核心识别依赖。");
+            return Task.CompletedTask;
+        }
+
+        return InstallDependenciesTargetAsync(Pix2TextVersionCatalogService.RecommendedVersion, forceReinstall: true);
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRunEnvironmentAction))]
     public Task RepairEnvironmentAsync() =>
         InstallTargetVersionAsync(Pix2TextVersionCatalogService.RecommendedVersion, forceReinstall: true);
 
     [RelayCommand(CanExecute = nameof(CanRunEnvironmentAction))]
     public Task DownloadVersionAsync(DownloadablePix2TextVersionItem? item)
     {
+        if (!IsUvInstalled)
+        {
+            ShowPrerequisiteNotice("请先在上方安装 uv 包管理工具和 Python 3.11，再下载安装 Pix2Text 版本。");
+            return Task.CompletedTask;
+        }
+
+        if (!IsPythonInstalled)
+        {
+            ShowPrerequisiteNotice("请先在上方安装 Python 3.11 运行环境，再下载安装 Pix2Text 版本。");
+            return Task.CompletedTask;
+        }
+
         string version = item?.Version ?? Pix2TextVersionCatalogService.RecommendedVersion;
         bool forceReinstall = item?.IsInstalled == true || HasInstalledVersions;
-        return InstallTargetVersionAsync(version, forceReinstall);
+        return InstallDependenciesTargetAsync(version, forceReinstall);
+    }
+
+    private Task InstallDependenciesTargetAsync(string version, bool forceReinstall) =>
+        RunComponentInstallAsync(
+            title: $"正在安装 Pix2Text v{version}",
+            status: "准备核心识别依赖与服务模块…",
+            action: () => _pix2TextService.InstallDependenciesAsync(version, forceReinstall));
+
+    private async Task RunComponentInstallAsync(string title, string status, Func<Task<bool>> action)
+    {
+        ErrorMessage = string.Empty;
+        NoticeMessage = string.Empty;
+        IsBusy = true;
+        IsInstalling = true;
+        OperationTitle = title;
+        OperationStatus = status;
+        ProgressValue = 5;
+        IsProgressIndeterminate = false;
+
+        try
+        {
+            bool ok = await action();
+            if (!ok && !string.IsNullOrWhiteSpace(_pix2TextService.ErrorMessage))
+                ErrorMessage = _pix2TextService.ErrorMessage!;
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        finally
+        {
+            IsInstalling = false;
+            IsBusy = false;
+            IsProgressIndeterminate = false;
+            await RefreshInstalledAndCatalogMarksAsync();
+        }
+    }
+
+    private void ShowPrerequisiteNotice(string message)
+    {
+        ErrorMessage = string.Empty;
+        NoticeMessage = message;
+        _toastService?.Warning(message);
     }
 
     private async Task InstallTargetVersionAsync(string version, bool forceReinstall)
     {
         ErrorMessage = string.Empty;
+        NoticeMessage = string.Empty;
         IsBusy = true;
         IsInstalling = true;
         OperationTitle = $"正在安装 Pix2Text v{version}";
@@ -304,6 +476,7 @@ public partial class Pix2TextViewModel : PageBase
     public async Task UninstallRuntimeAsync()
     {
         ErrorMessage = string.Empty;
+        NoticeMessage = string.Empty;
         IsBusy = true;
         OperationTitle = "正在清理 Pix2Text 运行环境";
         OperationStatus = "停止服务并删除 Pix2TextRuntime…";
@@ -327,6 +500,7 @@ public partial class Pix2TextViewModel : PageBase
     public async Task RemoveLocalUvAsync()
     {
         ErrorMessage = string.Empty;
+        NoticeMessage = string.Empty;
         IsBusy = true;
         OperationTitle = "正在移除内置 uv";
         OperationStatus = "清理 Siua 本地 uv 目录…";
@@ -392,17 +566,23 @@ public partial class Pix2TextViewModel : PageBase
             ? snapshot.IsLocalUvManaged
                 ? $"uv / uvx 包管理工具 · 内置路径 ({snapshot.UvPath})"
                 : $"uv / uvx 包管理工具 · 系统 PATH ({snapshot.UvPath})"
-            : "uv / uvx 包管理工具 · 点击右侧刷新自动下载安装";
+            : "uv / uvx 包管理工具 · 点击右侧下载安装（安装 Python 与核心依赖前必需）";
 
         IsPythonInstalled = snapshot.IsPythonInstalled;
         PythonSubtitle = snapshot.IsPythonInstalled
             ? $"Python {snapshot.PythonVersion ?? "3.11"} 独立虚拟环境 · {snapshot.RuntimeDirectory}"
-            : "Python 3.11 独立虚拟环境 · 尚未部署";
+            : snapshot.IsUvInstalled
+                ? "Python 3.11 独立虚拟环境 · uv 已就绪，点击右侧下载部署"
+                : "Python 3.11 独立虚拟环境 · 需先安装 uv 包管理工具，才能下载";
 
         AreDependenciesReady = snapshot.AreDependenciesReady;
         DependenciesSubtitle = snapshot.AreDependenciesReady && snapshot.InstalledPix2TextVersion is not null
             ? $"pix2text {snapshot.InstalledPix2TextVersion} · cnstd 1.2.8 · rapidocr 3.9.2 · onnxruntime"
-            : "pix2text / cnstd / cnocr / rapidocr / optimum-onnxruntime 兼容依赖";
+            : !snapshot.IsUvInstalled
+                ? "pix2text / cnstd / cnocr / rapidocr / optimum-onnxruntime · 需先安装 uv 和 Python 3.11 后下载"
+                : !snapshot.IsPythonInstalled
+                    ? "pix2text / cnstd / cnocr / rapidocr / optimum-onnxruntime · 需先安装 Python 3.11 后下载"
+                    : "pix2text / cnstd / cnocr / rapidocr / optimum-onnxruntime · 点击右侧下载安装";
 
         InstalledVersions.Clear();
         if (snapshot.IsServiceInstalled && !string.IsNullOrWhiteSpace(snapshot.InstalledPix2TextVersion))

@@ -41,10 +41,13 @@
         </StackPanel>
       </Border>
 
-      <!-- Error Notice -->
+      <!-- Error & Prerequisite Notice -->
       <ctrl:TuiBanner IsVisible="{Binding HasErrorMessage}"
                       Severity="Error"
                       Message="{Binding ErrorMessage}"/>
+      <ctrl:TuiBanner IsVisible="{Binding HasNoticeMessage}"
+                      Severity="Warning"
+                      Message="{Binding NoticeMessage}"/>
 
       <!-- Section 1: Pix2Text & Environment Components -->
       <Border Classes="tui-panel" Padding="0">
@@ -94,41 +97,7 @@
 
           <Border Classes="tui-divider"/>
 
-          <!-- Component 2: Python 3.11 Runtime -->
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
-            <StackPanel Spacing="4" VerticalAlignment="Center">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="Python" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                <Border Classes="tui-badge"
-                        Classes.success="{Binding IsPythonInstalled}"
-                        VerticalAlignment="Center">
-                  <TextBlock Text="{Binding PythonBadgeText}"
-                             Classes="badge-text"
-                             Classes.success="{Binding IsPythonInstalled}"
-                             FontSize="11"/>
-                </Border>
-              </StackPanel>
-              <TextBlock Text="{Binding PythonSubtitle}" Classes="muted"/>
-            </StackPanel>
-
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-              <Button Classes="tui-btn ghost square"
-                      Command="{Binding RepairEnvironmentCommand}"
-                      ToolTip.Tip="安装或修复 Python 3.11 运行环境">
-                <icons:MaterialIcon Kind="Refresh" Width="16" Height="16"/>
-              </Button>
-              <Border Width="1" Height="14" Background="{DynamicResource TuiLine}" Margin="2,0" VerticalAlignment="Center"/>
-              <Button Classes="tui-btn ghost square"
-                      Command="{Binding UninstallRuntimeCommand}"
-                      ToolTip.Tip="删除 Pix2TextRuntime">
-                <icons:MaterialIcon Kind="DeleteOutline" Width="16" Height="16" Foreground="{DynamicResource TuiDanger}"/>
-              </Button>
-            </StackPanel>
-          </Grid>
-
-          <Border Classes="tui-divider"/>
-
-          <!-- Component 3: uv -->
+          <!-- Component 2: uv -->
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
             <StackPanel Spacing="4" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -146,15 +115,79 @@
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <Button Classes="tui-btn outline compact"
+                      IsVisible="{Binding !IsUvInstalled}"
+                      Command="{Binding DownloadUvCommand}"
+                      ToolTip.Tip="下载安装 uv 包管理工具">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <icons:MaterialIcon Kind="Download" Width="14" Height="14" VerticalAlignment="Center"/>
+                  <TextBlock Text="下载" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
               <Button Classes="tui-btn ghost square"
-                      Command="{Binding RepairEnvironmentCommand}"
-                      ToolTip.Tip="安装或修复 uv 工具">
+                      IsVisible="{Binding IsUvInstalled}"
+                      Command="{Binding RepairUvCommand}"
+                      ToolTip.Tip="校验或修复 uv 工具">
                 <icons:MaterialIcon Kind="Refresh" Width="16" Height="16"/>
               </Button>
-              <Border Width="1" Height="14" Background="{DynamicResource TuiLine}" Margin="2,0" VerticalAlignment="Center"/>
+              <Border Width="1" Height="14"
+                      IsVisible="{Binding IsUvInstalled}"
+                      Background="{DynamicResource TuiLine}"
+                      Margin="2,0"
+                      VerticalAlignment="Center"/>
               <Button Classes="tui-btn ghost square"
+                      IsVisible="{Binding IsUvInstalled}"
                       Command="{Binding RemoveLocalUvCommand}"
                       ToolTip.Tip="删除 Siua 内置 uv">
+                <icons:MaterialIcon Kind="DeleteOutline" Width="16" Height="16" Foreground="{DynamicResource TuiDanger}"/>
+              </Button>
+            </StackPanel>
+          </Grid>
+
+          <Border Classes="tui-divider"/>
+
+          <!-- Component 3: Python 3.11 Runtime -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16" Margin="20,14">
+            <StackPanel Spacing="4" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Python" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <Border Classes="tui-badge"
+                        Classes.success="{Binding IsPythonInstalled}"
+                        VerticalAlignment="Center">
+                  <TextBlock Text="{Binding PythonBadgeText}"
+                             Classes="badge-text"
+                             Classes.success="{Binding IsPythonInstalled}"
+                             FontSize="11"/>
+                </Border>
+              </StackPanel>
+              <TextBlock Text="{Binding PythonSubtitle}" Classes="muted"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <Button Classes="tui-btn outline compact"
+                      IsVisible="{Binding !IsPythonInstalled}"
+                      Command="{Binding DownloadPythonCommand}"
+                      ToolTip.Tip="{Binding PythonDownloadToolTip}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <icons:MaterialIcon Kind="Download" Width="14" Height="14" VerticalAlignment="Center"/>
+                  <TextBlock Text="下载" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="tui-btn ghost square"
+                      IsVisible="{Binding IsPythonInstalled}"
+                      Command="{Binding RepairPythonCommand}"
+                      ToolTip.Tip="修复 Python 3.11 运行环境">
+                <icons:MaterialIcon Kind="Refresh" Width="16" Height="16"/>
+              </Button>
+              <Border Width="1" Height="14"
+                      IsVisible="{Binding IsPythonInstalled}"
+                      Background="{DynamicResource TuiLine}"
+                      Margin="2,0"
+                      VerticalAlignment="Center"/>
+              <Button Classes="tui-btn ghost square"
+                      IsVisible="{Binding IsPythonInstalled}"
+                      Command="{Binding UninstallRuntimeCommand}"
+                      ToolTip.Tip="删除 Pix2TextRuntime">
                 <icons:MaterialIcon Kind="DeleteOutline" Width="16" Height="16" Foreground="{DynamicResource TuiDanger}"/>
               </Button>
             </StackPanel>
@@ -179,13 +212,23 @@
               <TextBlock Text="{Binding DependenciesSubtitle}" Classes="muted"/>
             </StackPanel>
 
-            <Button Grid.Column="1"
-                    Classes="tui-btn ghost square"
-                    Command="{Binding RepairEnvironmentCommand}"
-                    ToolTip.Tip="校验或修复兼容依赖"
-                    VerticalAlignment="Center">
-              <icons:MaterialIcon Kind="Refresh" Width="16" Height="16"/>
-            </Button>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+              <Button Classes="tui-btn outline compact"
+                      IsVisible="{Binding !AreDependenciesReady}"
+                      Command="{Binding DownloadDependenciesCommand}"
+                      ToolTip.Tip="{Binding DependenciesDownloadToolTip}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <icons:MaterialIcon Kind="Download" Width="14" Height="14" VerticalAlignment="Center"/>
+                  <TextBlock Text="下载" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button Classes="tui-btn ghost square"
+                      IsVisible="{Binding AreDependenciesReady}"
+                      Command="{Binding RepairDependenciesCommand}"
+                      ToolTip.Tip="校验或修复核心识别依赖">
+                <icons:MaterialIcon Kind="Refresh" Width="16" Height="16"/>
+              </Button>
+            </StackPanel>
           </Grid>
         </StackPanel>
       </Border>
@@ -300,6 +343,7 @@
                     <Button Grid.Column="1"
                             Classes="tui-btn outline compact"
                             Content="{Binding ActionText}"
+                            IsVisible="{Binding !IsInstalled}"
                             x:CompileBindings="False"
                             Command="{Binding $parent[UserControl].DataContext.DownloadVersionCommand}"
                             CommandParameter="{Binding}"

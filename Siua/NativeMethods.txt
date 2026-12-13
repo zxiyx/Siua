@@ -25,6 +25,13 @@ SetThreadExecutionState
 EXECUTION_STATE
 WINDOW_EX_STYLE
 WM_CLOSE
+CreateJobObject
+SetInformationJobObject
+AssignProcessToJobObject
+CloseHandle
+JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+JOB_OBJECT_LIMIT
+JOBOBJECTINFOCLASS
 
 
 

@@ -156,11 +156,13 @@
                               Title="触发时刻（24 小时制）"
                               Description="到达该分钟时自动启动任务，若已有课程运行则安全跳过">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-              <NumericUpDown Width="96"
+              <NumericUpDown Width="128"
+                             HorizontalContentAlignment="Center"
                              Minimum="0" Maximum="23" Increment="1" FormatString="00"
                              Value="{Binding HourValue}"/>
               <TextBlock Text=":" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
-              <NumericUpDown Width="96"
+              <NumericUpDown Width="128"
+                             HorizontalContentAlignment="Center"
                              Minimum="0" Maximum="59" Increment="1" FormatString="00"
                              Value="{Binding MinuteValue}"/>
             </StackPanel>

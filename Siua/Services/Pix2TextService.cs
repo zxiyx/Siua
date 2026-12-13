@@ -17,6 +17,15 @@ using Siua.Interfaces;
 
 namespace Siua.Services;
 
+/// <summary>表示要安装或修复的 Pix2Text 运行组件。</summary>
+public enum Pix2TextInstallComponent
+{
+    All,
+    Uv,
+    Python,
+    Dependencies
+}
+
 /// <summary>表示 Pix2Text 安装或启动阶段的实时进度。</summary>
 public sealed record Pix2TextProgress(string Stage, double? Percent, bool IsIndeterminate);
 
@@ -51,52 +60,163 @@ public sealed class Pix2TextService : IDisposable
     private readonly Func<ProcessStartInfo, Process> _processFactory;
     private readonly TimeSpan _startupTimeout;
     private readonly string _installRoot;
+    private readonly string _localToolsRoot;
     private bool _disposed;
 
     private const string ServerBootstrap = """
-        import os, sys
+        import contextlib, json, os, sys
         from pathlib import Path
         from pix2text.serve import start_server
         from pix2text.consts import AVAILABLE_MODELS, MODEL_VERSION
         from pix2text.utils import data_dir
         from pix2text.formula_detector import find_files
+        from cnstd.consts import AVAILABLE_MODELS as CNSTD_MODELS, MODEL_VERSION as CNSTD_MODEL_VERSION
+        from cnstd.ppocr.consts import PP_SPACE
+        from cnstd.utils import data_dir as cnstd_data_dir
+
+        def model_prepare_lock():
+            lock_path = Path(data_dir()) / '.siua-model-prepare.lock'
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                from filelock import FileLock
+                return FileLock(str(lock_path))
+            except ImportError:
+                return contextlib.nullcontext()
+
+        def is_valid_file(path, check_json=False):
+            if not path.is_file() or path.stat().st_size == 0:
+                return False
+            with path.open('rb') as stream:
+                if stream.read(80).startswith(b'version https://git-lfs.github.com/spec/'):
+                    return False
+            if check_json:
+                try:
+                    json.loads(path.read_text(encoding='utf-8'))
+                except Exception:
+                    return False
+            return True
+
+        def hf_endpoints():
+            return list(dict.fromkeys([
+                e.strip() for e in (os.environ.get('HF_ENDPOINT'), 'https://huggingface.co', 'https://hf-mirror.com')
+                if e and e.strip()
+            ]))
+
+        def safe_download(label, repo_id, directory, allow_patterns, check_ready):
+            directory.mkdir(parents=True, exist_ok=True)
+            print(f'[Pix2Text模型] {label}缺失或下载不完整，正在补下载...', flush=True)
+            from huggingface_hub import snapshot_download
+            last_error = None
+            for endpoint in hf_endpoints():
+                try:
+                    # 仅补齐缺失或损坏的目标文件，绝不 rmtree 整个目录以免破坏其他进程持有的 .lock 锁文件。
+                    snapshot_download(repo_id=repo_id, local_dir=str(directory),
+                                      allow_patterns=allow_patterns, force_download=False, endpoint=endpoint)
+                    result = check_ready()
+                    if not result:
+                        raise FileNotFoundError(f'下载后仍缺少{label}: {directory}')
+                    print(f'[Pix2Text模型] {label}已补齐', flush=True)
+                    return result
+                except Exception as error:
+                    last_error = error
+                    print(f'[Pix2Text模型] {label}下载失败 ({endpoint}): {error}', file=sys.stderr, flush=True)
+            raise RuntimeError(f'{label}补下载失败，请检查网络后重新启动 Pix2Text: {directory}') from last_error
+
+        def prepare_layout():
+            directory = Path(data_dir()) / MODEL_VERSION / 'layout-docyolo'
+            target = directory / 'doclayout_yolo_docstructbench_imgsz1024.pt'
+            if is_valid_file(target):
+                return str(target)
+            if target.is_file():
+                target.unlink()
+            return safe_download(
+                '版面分析模型',
+                'breezedeus/pix2text-layout-docyolo',
+                directory,
+                [target.name],
+                lambda: str(target) if is_valid_file(target) else None,
+            )
+
+        def prepare_text_det():
+            model_name = 'multi_PP-OCRv6_det_small'
+            directory = Path(cnstd_data_dir()) / CNSTD_MODEL_VERSION / PP_SPACE / model_name
+            target = directory / 'PP-OCRv6_det_small.onnx'
+            repo_id = (
+                (CNSTD_MODELS.get_value(model_name, 'onnx', 'repo') if hasattr(CNSTD_MODELS, 'get_value') else None)
+                or 'breezedeus/cnstd-ppocr-multi_PP-OCRv6_det_small'
+            )
+            if is_valid_file(target):
+                return str(target)
+            if target.is_file():
+                target.unlink()
+            return safe_download(
+                '文字检测模型',
+                repo_id,
+                directory,
+                [target.name],
+                lambda: str(target) if is_valid_file(target) else None,
+            )
 
         def prepare_mfd():
             info = AVAILABLE_MODELS.get_info('mfd-1.5', 'onnx')
             directory = Path(data_dir()) / MODEL_VERSION / info['local_model_id']
             def candidates():
-                valid = []
-                for path in find_files(directory, '.onnx'):
-                    path = Path(path)
-                    if not path.is_file() or path.stat().st_size == 0:
-                        continue
-                    with path.open('rb') as stream:
-                        if stream.read(80).startswith(b'version https://git-lfs.github.com/spec/'):
-                            continue
-                    valid.append(path)
-                return valid
+                return [Path(p) for p in find_files(directory, '.onnx') if is_valid_file(Path(p))]
             files = candidates()
             if files:
                 return str(files[0])
-            print('[Pix2Text模型] 公式检测模型缺失或下载不完整，正在补下载...', flush=True)
-            from huggingface_hub import snapshot_download
-            last_error = None
-            for endpoint in dict.fromkeys([os.environ.get('HF_ENDPOINT') or 'https://huggingface.co', 'https://hf-mirror.com']):
-                try:
-                    # 直接补齐权重，避免上游因目录已有 README 等文件而跳过下载。
-                    snapshot_download(repo_id=info['hf_model_id'], local_dir=str(directory),
-                                      allow_patterns=['*mfd*.onnx'], force_download=True, endpoint=endpoint)
-                    files = candidates()
-                    if not files:
-                        raise FileNotFoundError('下载后仍缺少公式检测模型: ' + str(directory))
-                    print('[Pix2Text模型] 公式检测模型已补齐', flush=True)
-                    return str(files[0])
-                except Exception as error:
-                    last_error = error
-                    print('[Pix2Text模型] 下载失败 (' + endpoint + '): ' + str(error), file=sys.stderr, flush=True)
-            raise RuntimeError('公式检测模型补下载失败，请检查网络后重新启动 Pix2Text: ' + str(directory)) from last_error
+            for path in find_files(directory, '.onnx'):
+                path = Path(path)
+                if path.is_file() and not is_valid_file(path):
+                    path.unlink()
+            return safe_download(
+                '公式检测模型',
+                info['hf_model_id'],
+                directory,
+                ['*mfd*.onnx'],
+                lambda: str(ready[0]) if (ready := candidates()) else None,
+            )
 
-        config={'total_configs':{'layout':{},'text_formula':{'languages':['en','ch_sim'],'mfd':{'model_path':prepare_mfd()},'formula':{},'text':{}}},'enable_formula':True,'enable_table':False,'device':'cpu'}
+        def prepare_mfr():
+            info = AVAILABLE_MODELS.get_info('mfr-1.5', 'onnx')
+            directory = Path(data_dir()) / MODEL_VERSION / info['local_model_id']
+            json_files = (
+                'config.json',
+                'preprocessor_config.json',
+                'generation_config.json',
+                'tokenizer.json',
+                'tokenizer_config.json',
+                'special_tokens_map.json',
+            )
+            onnx_files = ('encoder_model.onnx', 'decoder_model.onnx')
+            required_files = json_files + onnx_files
+            def missing():
+                return [
+                    name for name in required_files
+                    if not is_valid_file(directory / name, check_json=(name in json_files))
+                ]
+            needed = missing()
+            if not needed:
+                return str(directory)
+            for name in needed:
+                path = directory / name
+                if path.is_file():
+                    path.unlink()
+            return safe_download(
+                '公式识别模型',
+                info['hf_model_id'],
+                directory,
+                needed,
+                lambda: str(directory) if not missing() else None,
+            )
+
+        with model_prepare_lock():
+            layout_fp = prepare_layout()
+            det_fp = prepare_text_det()
+            mfd_path = prepare_mfd()
+            mfr_dir = prepare_mfr()
+
+        config={'total_configs':{'layout':{'model_fp':layout_fp},'text_formula':{'languages':['en','ch_sim'],'mfd':{'model_path':mfd_path},'formula':{'model_dir':mfr_dir},'text':{'det_model_fp':det_fp}}},'enable_formula':True,'enable_table':False,'device':'cpu'}
         start_server(config, 'output-md-root', host=sys.argv[1], port=int(sys.argv[2]), reload=False)
         """;
 
@@ -111,13 +231,16 @@ public sealed class Pix2TextService : IDisposable
     }
 
     internal Pix2TextService(GlobalSettings settings, ILogService logService,
-        Func<ProcessStartInfo, Process> processFactory, TimeSpan startupTimeout, string? installRoot = null)
+        Func<ProcessStartInfo, Process> processFactory, TimeSpan startupTimeout, string? installRoot = null, string? localToolsRoot = null)
     {
         _settings = settings;
         _logService = logService;
         _processFactory = processFactory;
         _startupTimeout = startupTimeout;
         _installRoot = installRoot ?? AppContext.BaseDirectory;
+        _localToolsRoot = localToolsRoot ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Siua", "Tools");
         _httpClient = new HttpClient
         {
             Timeout = TimeSpan.FromMinutes(2)
@@ -126,12 +249,25 @@ public sealed class Pix2TextService : IDisposable
     }
 
     public Task<bool> InstallAsync(CancellationToken cancellationToken = default) =>
-        InstallCoreAsync(targetVersion: null, forceReinstall: false, cancellationToken);
+        InstallCoreAsync(targetVersion: null, forceReinstall: false, Pix2TextInstallComponent.All, cancellationToken);
 
     public Task<bool> InstallVersionAsync(string? version, bool forceReinstall = false, CancellationToken cancellationToken = default) =>
-        InstallCoreAsync(version, forceReinstall, cancellationToken);
+        InstallCoreAsync(version, forceReinstall, Pix2TextInstallComponent.All, cancellationToken);
 
-    private async Task<bool> InstallCoreAsync(string? targetVersion, bool forceReinstall, CancellationToken cancellationToken)
+    public Task<bool> InstallUvAsync(bool forceReinstall = false, CancellationToken cancellationToken = default) =>
+        InstallCoreAsync(targetVersion: null, forceReinstall, Pix2TextInstallComponent.Uv, cancellationToken);
+
+    public Task<bool> InstallPythonAsync(bool forceReinstall = false, CancellationToken cancellationToken = default) =>
+        InstallCoreAsync(targetVersion: null, forceReinstall, Pix2TextInstallComponent.Python, cancellationToken);
+
+    public Task<bool> InstallDependenciesAsync(string? version = null, bool forceReinstall = false, CancellationToken cancellationToken = default) =>
+        InstallCoreAsync(version, forceReinstall, Pix2TextInstallComponent.Dependencies, cancellationToken);
+
+    private async Task<bool> InstallCoreAsync(
+        string? targetVersion,
+        bool forceReinstall,
+        Pix2TextInstallComponent component,
+        CancellationToken cancellationToken)
     {
         await _startLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         using var operation = BeginOperation(cancellationToken);
@@ -141,27 +277,101 @@ public sealed class Pix2TextService : IDisposable
         try
         {
             cancellationToken = operation.Token;
-            ReportProgress("正在检测 Pix2Text 运行环境…", 10, false);
-            LogInstallation("正在检测 Pix2Text 是否已安装...");
-            if (!forceReinstall)
+            var installRoot = GetInstallRoot();
+            string runtimePython = Path.Combine(installRoot, "Pix2TextRuntime", "Scripts", "python.exe");
+
+            if (component == Pix2TextInstallComponent.Uv)
             {
-                var existingExecutable = ResolveExecutablePath();
-                if (existingExecutable is not null &&
-                    (normalizedVersion is null || string.Equals(ReadInstalledPix2TextVersion(existingExecutable), normalizedVersion, StringComparison.OrdinalIgnoreCase)) &&
-                    await HasServeDependenciesAsync(existingExecutable, cancellationToken).ConfigureAwait(false))
+                ReportProgress("正在检测 uv 包管理工具…", 10, false);
+                if (!forceReinstall && ResolveUvExecutable().IsInstalled)
                 {
-                    await SaveExecutablePathAsync(existingExecutable).ConfigureAwait(false);
                     ErrorMessage = null;
-                    LogInstallation("已安装Pix2Text");
-                    ReportProgress("Pix2Text 已安装且依赖验证通过", 100, false);
+                    LogInstallation("已安装 uv 包管理工具");
+                    ReportProgress("uv 包管理工具已就绪", 100, false);
                     NotifyStateChanged();
                     return true;
                 }
             }
+            else if (component == Pix2TextInstallComponent.Python)
+            {
+                ReportProgress("正在检测 uv 与 Python 3.11 环境…", 10, false);
+                if (!ResolveUvExecutable().IsInstalled)
+                {
+                    var result = InstallationFailed("请先安装 uv 包管理工具，再下载 Python 3.11 运行环境。");
+                    NotifyStateChanged();
+                    return result;
+                }
 
-            // 安装与启动共用锁，升级文件前仅停止本软件拥有的服务进程。
-            StopManagedProcess();
-            var installRoot = GetInstallRoot();
+                if (!forceReinstall && File.Exists(runtimePython))
+                {
+                    ErrorMessage = null;
+                    LogInstallation("已安装 Python 3.11 运行环境");
+                    ReportProgress("Python 3.11 运行环境已就绪", 100, false);
+                    NotifyStateChanged();
+                    return true;
+                }
+            }
+            else if (component == Pix2TextInstallComponent.Dependencies)
+            {
+                ReportProgress("正在检测前置依赖与 Pix2Text 环境…", 10, false);
+                if (!ResolveUvExecutable().IsInstalled)
+                {
+                    var result = InstallationFailed("请先安装 uv 包管理工具和 Python 3.11，再下载核心识别依赖。");
+                    NotifyStateChanged();
+                    return result;
+                }
+
+                var existingForPython = ResolveExecutablePath();
+                bool hasPython = File.Exists(runtimePython) ||
+                    (existingForPython is not null && File.Exists(Path.Combine(Path.GetDirectoryName(existingForPython)!, "python.exe")));
+                if (!hasPython)
+                {
+                    var result = InstallationFailed("请先安装 Python 3.11 运行环境，再下载核心识别依赖。");
+                    NotifyStateChanged();
+                    return result;
+                }
+
+                LogInstallation("正在检测 Pix2Text 核心识别依赖...");
+                if (!forceReinstall)
+                {
+                    var existingExecutable = ResolveExecutablePath();
+                    if (existingExecutable is not null &&
+                        (normalizedVersion is null || string.Equals(ReadInstalledPix2TextVersion(existingExecutable), normalizedVersion, StringComparison.OrdinalIgnoreCase)) &&
+                        await HasServeDependenciesAsync(existingExecutable, cancellationToken).ConfigureAwait(false))
+                    {
+                        await SaveExecutablePathAsync(existingExecutable).ConfigureAwait(false);
+                        ErrorMessage = null;
+                        LogInstallation("已安装Pix2Text");
+                        ReportProgress("Pix2Text 已安装且依赖验证通过", 100, false);
+                        NotifyStateChanged();
+                        return true;
+                    }
+                }
+            }
+            else
+            {
+                ReportProgress("正在检测 Pix2Text 运行环境…", 10, false);
+                LogInstallation("正在检测 Pix2Text 是否已安装...");
+                if (!forceReinstall)
+                {
+                    var existingExecutable = ResolveExecutablePath();
+                    if (existingExecutable is not null &&
+                        (normalizedVersion is null || string.Equals(ReadInstalledPix2TextVersion(existingExecutable), normalizedVersion, StringComparison.OrdinalIgnoreCase)) &&
+                        await HasServeDependenciesAsync(existingExecutable, cancellationToken).ConfigureAwait(false))
+                    {
+                        await SaveExecutablePathAsync(existingExecutable).ConfigureAwait(false);
+                        ErrorMessage = null;
+                        LogInstallation("已安装Pix2Text");
+                        ReportProgress("Pix2Text 已安装且依赖验证通过", 100, false);
+                        NotifyStateChanged();
+                        return true;
+                    }
+                }
+            }
+
+            // 安装与启动共用锁，升级或修改运行环境前停止本软件拥有的服务进程。
+            if (component != Pix2TextInstallComponent.Uv)
+                StopManagedProcess();
             Directory.CreateDirectory(installRoot);
             var scriptPath = Path.Combine(Path.GetTempPath(), $"Siua-Pix2Text-{Guid.NewGuid():N}.ps1");
             try
@@ -172,7 +382,13 @@ public sealed class Pix2TextService : IDisposable
                 await using (var target = File.Create(scriptPath))
                     await source.CopyToAsync(target, cancellationToken).ConfigureAwait(false);
 
-                LogInstallation("自动准备 uv、Python 3.11 和 Pix2Text；优先使用国内镜像...");
+                LogInstallation(component switch
+                {
+                    Pix2TextInstallComponent.Uv => "正在准备安装 uv 包管理工具...",
+                    Pix2TextInstallComponent.Python => "正在通过 uv 下载并配置 Python 3.11 独立环境...",
+                    Pix2TextInstallComponent.Dependencies => "正在通过 uv 安装 Pix2Text 与核心识别依赖...",
+                    _ => "自动准备 uv、Python 3.11 和 Pix2Text；优先使用国内镜像..."
+                });
                 var info = new ProcessStartInfo
                 {
                     FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),
@@ -188,6 +404,11 @@ public sealed class Pix2TextService : IDisposable
                 foreach (var argument in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                     scriptPath, "-InstallDirectory", installRoot, "-NoPause" })
                     info.ArgumentList.Add(argument);
+                if (component != Pix2TextInstallComponent.All)
+                {
+                    info.ArgumentList.Add("-Component");
+                    info.ArgumentList.Add(component.ToString());
+                }
                 if (normalizedVersion is not null)
                 {
                     info.ArgumentList.Add("-Pix2TextVersion");
@@ -225,6 +446,28 @@ public sealed class Pix2TextService : IDisposable
                 finally { await Task.WhenAll(output, error).ConfigureAwait(false); }
                 if (process.ExitCode != 0)
                     return InstallationFailed($"安装脚本退出码 {process.ExitCode}；详细输出见 Log 文件夹的 Pix2Text-install 日志。");
+
+                if (component == Pix2TextInstallComponent.Uv)
+                {
+                    if (!ResolveUvExecutable().IsInstalled)
+                        return InstallationFailed("uv 安装后验证失败，请检查日志");
+                    ErrorMessage = null;
+                    LogInstallation("uv 安装完成");
+                    ReportProgress("uv 安装完成", 100, false);
+                    NotifyStateChanged();
+                    return true;
+                }
+
+                if (component == Pix2TextInstallComponent.Python)
+                {
+                    if (!File.Exists(runtimePython))
+                        return InstallationFailed("Python 3.11 环境验证失败，请检查日志");
+                    ErrorMessage = null;
+                    LogInstallation("Python 3.11 环境安装完成");
+                    ReportProgress("Python 3.11 安装完成", 100, false);
+                    NotifyStateChanged();
+                    return true;
+                }
 
                 ReportProgress("正在验证 Pix2Text 服务依赖…", 92, false);
                 var executable = Path.Combine(installRoot, "Pix2TextRuntime", "Scripts", "p2t.exe");
@@ -338,7 +581,7 @@ public sealed class Pix2TextService : IDisposable
                     NotifyStateChanged();
                 });
                 cancellationToken.ThrowIfCancellationRequested();
-                LogInfo($"正在启动 Pix2Text（{serviceUri.Authority}），将检查并补下载缺失的公式检测模型，首次加载可能需要较长时间...");
+                LogInfo($"正在启动 Pix2Text（{serviceUri.Authority}），将检查并补下载缺失的识别模型，首次加载可能需要较长时间...");
             }
             else
             {
@@ -787,9 +1030,7 @@ public sealed class Pix2TextService : IDisposable
         await _startLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            string localUvDirectory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Siua", "Tools", "uv");
+            string localUvDirectory = Path.Combine(_localToolsRoot, "uv");
             if (Directory.Exists(localUvDirectory))
                 Directory.Delete(localUvDirectory, recursive: true);
 
@@ -878,9 +1119,7 @@ public sealed class Pix2TextService : IDisposable
 
     private (bool IsInstalled, bool IsLocalManaged, string? Path) ResolveUvExecutable()
     {
-        string localUv = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "Siua", "Tools", "uv", "uv.exe");
+        string localUv = Path.Combine(_localToolsRoot, "uv", "uv.exe");
         if (File.Exists(localUv))
             return (true, true, localUv);
 

@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.System.JobObjects;
 
 namespace Siua.Services;
 
@@ -15,6 +18,7 @@ internal sealed class Pix2TextProcessService : IDisposable
     private int _characters;
     private bool _capture = true;
     private bool _disposed;
+    private HANDLE _jobHandle = HANDLE.Null;
     private Task _output = Task.CompletedTask;
     private Task _error = Task.CompletedTask;
 
@@ -54,8 +58,64 @@ internal sealed class Pix2TextProcessService : IDisposable
         _process.EnableRaisingEvents = true;
         _process.Exited += (_, _) => onExit();
         _process.Start();
+        AttachKillOnCloseJob();
         _output = DrainAsync(_process.StandardOutput, "stdout");
         _error = DrainAsync(_process.StandardError, "stderr");
+    }
+
+    private unsafe void AttachKillOnCloseJob()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(5, 1, 2600))
+            return;
+
+        HANDLE job = HANDLE.Null;
+        try
+        {
+            job = PInvoke.CreateJobObject(null, (PCWSTR)null);
+            if (job.IsNull)
+                return;
+
+            var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if (!PInvoke.SetInformationJobObject(
+                    job,
+                    JOBOBJECTINFOCLASS.JobObjectExtendedLimitInformation,
+                    &info,
+                    (uint)sizeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)))
+            {
+                return;
+            }
+
+            if (!PInvoke.AssignProcessToJobObject(job, new HANDLE(_process.Handle)))
+                return;
+
+            lock (_sync)
+            {
+                if (_disposed)
+                    return;
+
+                _jobHandle = job;
+                job = HANDLE.Null;
+            }
+        }
+        catch
+        {
+            // 子进程可能已快速退出或受系统策略限制，失败时不阻断启动。
+        }
+        finally
+        {
+            if (!job.IsNull)
+                PInvoke.CloseHandle(job);
+        }
+    }
+
+    private void CloseJobHandle()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(5, 1, 2600) || _jobHandle.IsNull)
+            return;
+
+        PInvoke.CloseHandle(_jobHandle);
+        _jobHandle = HANDLE.Null;
     }
 
     private async Task DrainAsync(StreamReader reader, string source)
@@ -122,10 +182,17 @@ internal sealed class Pix2TextProcessService : IDisposable
         lock (_sync)
         {
             if (_disposed) return;
-            Stop();
-            _disposed = true;
-            _capture = false;
-            _process.Dispose();
+            try
+            {
+                Stop();
+            }
+            finally
+            {
+                CloseJobHandle();
+                _disposed = true;
+                _capture = false;
+                _process.Dispose();
+            }
         }
     }
 }
