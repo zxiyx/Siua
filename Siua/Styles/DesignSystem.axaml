@@ -4,7 +4,7 @@
         xmlns:ctrl="using:Siua.Controls">
   <Styles.Resources>
     <ResourceDictionary>
-      <FontFamily x:Key="UiFont">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, sans-serif</FontFamily>
+      <FontFamily x:Key="UiFont">Microsoft YaHei UI, Segoe UI Variable Text, Segoe UI, Microsoft YaHei, sans-serif</FontFamily>
       <FontFamily x:Key="MonoFont">Consolas, Cascadia Mono, Courier New, monospace</FontFamily>
 
       <ResourceDictionary.ThemeDictionaries>
@@ -211,7 +211,7 @@
     <Setter Property="Background" Value="{DynamicResource TuiSurface}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource TuiLine}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="CornerRadius" Value="16"/>
+    <Setter Property="CornerRadius" Value="12"/>
     <Setter Property="Padding" Value="20"/>
   </Style>
   <Style Selector="Border.tui-card">
@@ -399,15 +399,14 @@
     <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
   </Style>
 
-  <!-- Capsule Pill Buttons (999px radius) -->
   <Style Selector="Button.tui-btn">
     <Setter Property="Background" Value="{DynamicResource TuiFill}"/>
     <Setter Property="Foreground" Value="{DynamicResource TuiText}"/>
     <Setter Property="BorderBrush" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="CornerRadius" Value="6"/>
     <Setter Property="Padding" Value="15,6"/>
-    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="MinHeight" Value="34"/>
     <Setter Property="FontSize" Value="13"/>
     <Setter Property="FontWeight" Value="Medium"/>
     <Setter Property="Cursor" Value="Hand"/>
@@ -511,19 +510,18 @@
     <Setter Property="Foreground" Value="{DynamicResource TuiDanger}"/>
   </Style>
 
-  <!-- Pill Segmented Controls -->
   <Style Selector="Border.tui-segments">
     <Setter Property="Background" Value="{DynamicResource TuiSunken}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource TuiLine}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="CornerRadius" Value="8"/>
     <Setter Property="Padding" Value="3"/>
   </Style>
   <Style Selector="Button.tui-seg">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Foreground" Value="{DynamicResource TuiMuted}"/>
     <Setter Property="BorderThickness" Value="0"/>
-    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="CornerRadius" Value="6"/>
     <Setter Property="Padding" Value="13,4"/>
     <Setter Property="MinHeight" Value="26"/>
     <Setter Property="FontSize" Value="12"/>
@@ -554,7 +552,7 @@
     <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
   <Style Selector="Button.tui-seg.active /template/ Border#PillBorder">
-    <Setter Property="BoxShadow" Value="0 1 3 0 #21000000"/>
+    <Setter Property="BoxShadow" Value="none"/>
   </Style>
   <Style Selector="Button.tui-seg.active:pointerover">
     <Setter Property="Background" Value="{DynamicResource TuiSurface}"/>
@@ -566,7 +564,7 @@
     <Setter Property="Background" Value="{DynamicResource TuiSunken}"/>
     <Setter Property="BorderBrush" Value="{DynamicResource TuiLine}"/>
     <Setter Property="BorderThickness" Value="1"/>
-    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="CornerRadius" Value="8"/>
     <Setter Property="Padding" Value="3"/>
     <Setter Property="SelectionMode" Value="AlwaysSelected"/>
     <Setter Property="ItemsPanel">
@@ -578,7 +576,7 @@
   <Style Selector="ListBox.tui-segments ListBoxItem">
     <Setter Property="Padding" Value="12,4"/>
     <Setter Property="MinHeight" Value="26"/>
-    <Setter Property="CornerRadius" Value="999"/>
+    <Setter Property="CornerRadius" Value="6"/>
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Foreground" Value="{DynamicResource TuiMuted}"/>
     <Setter Property="FontSize" Value="12"/>
@@ -609,7 +607,7 @@
     <Setter Property="FontWeight" Value="SemiBold"/>
   </Style>
   <Style Selector="ListBox.tui-segments ListBoxItem:selected /template/ Border#PillBorder">
-    <Setter Property="BoxShadow" Value="0 1 3 0 #21000000"/>
+    <Setter Property="BoxShadow" Value="none"/>
   </Style>
 
   <!-- Pill Chip Selector (AI Providers) -->

@@ -38,7 +38,12 @@ public partial class App : Application
         "ToggleSwitchFillOnPressed",
         "ToggleSwitchStrokeOn",
         "ToggleSwitchKnobFillOn",
-        "ToggleSwitchKnobFillOnPointerOver"
+        "ToggleSwitchKnobFillOnPointerOver",
+        "TuiAccentSoft",
+        "TuiFill",
+        "TuiHover",
+        "TuiPressed",
+        "SiuaLogoBrush"
     ];
 
     private static readonly Dictionary<string, (Color Base, Color Hover, Color Pressed, Color OnAccent)> AccentPalette =
@@ -107,6 +112,11 @@ public partial class App : Application
         app.Resources["ToggleSwitchStrokeOn"] = baseBrush;
         app.Resources["ToggleSwitchKnobFillOn"] = onAccentBrush;
         app.Resources["ToggleSwitchKnobFillOnPointerOver"] = onAccentBrush;
+        app.Resources["TuiAccentSoft"] = new SolidColorBrush(palette.Base, 0.12);
+        app.Resources["TuiFill"] = new SolidColorBrush(palette.Base, 0.07);
+        app.Resources["TuiHover"] = new SolidColorBrush(palette.Base, 0.10);
+        app.Resources["TuiPressed"] = new SolidColorBrush(palette.Base, 0.16);
+        app.Resources["SiuaLogoBrush"] = baseBrush;
     }
 
     public override void OnFrameworkInitializationCompleted()
