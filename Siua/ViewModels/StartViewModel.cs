@@ -130,6 +130,7 @@ public partial class StartViewModel : PageBase
     private readonly Pix2TextService _pix2TextService;
     private readonly PageNavigationService _pageNavigationService;
     private readonly ILiveCaptionsService? _liveCaptionsService;
+    private readonly SpeechTranscriptionService? _speechService;
     [ObservableProperty] private bool _isLiveCaptionsSupported;
     [ObservableProperty] private string _listeningTranscriptionDescription = string.Empty;
     private readonly Dictionary<string, string> _selectedCourseByPlatform =
@@ -169,10 +170,12 @@ public partial class StartViewModel : PageBase
     public StartViewModel(GlobalSettings globalSettings, ICoreService coreService, Pix2TextService pix2TextService,
         PageNavigationService pageNavigationService, CourseTaskScheduler scheduler,
         ActiveBrowserRegistry? browserRegistry = null, ILogService? logService = null,
-        ILiveCaptionsService? liveCaptionsService = null) : base("开始", MaterialIconKind.Application, 0)
+        ILiveCaptionsService? liveCaptionsService = null,
+        SpeechTranscriptionService? speechService = null) : base("开始", MaterialIconKind.Application, 0)
     {
         _settings = globalSettings;
         _liveCaptionsService = liveCaptionsService;
+        _speechService = speechService;
         RefreshLiveCaptionsCapability();
         _selectedPlatform = LearningPlatformCatalog.IsSupported(globalSettings.CurrentPlatform)
             ? globalSettings.CurrentPlatform
@@ -938,6 +941,17 @@ public partial class StartViewModel : PageBase
 
     private void RefreshLiveCaptionsCapability()
     {
+        if (Settings.AudioRecognitionProvider == AudioRecognitionProviders.LocalWhisper)
+        {
+            IsLiveCaptionsSupported = true;
+            var whisperNote = _speechService?.IsReady == true
+                ? "已安装本地 Whisper，下载音频后离线转写"
+                : "本地 Whisper 尚未安装，将回退到实时字幕方案；可在「音频识别」页面安装";
+            ListeningTranscriptionDescription =
+                $"遇到学习通英语听力题时自动提取听力原文并与题目一并发送给 AI。{whisperNote}";
+            return;
+        }
+
         var liveEnv = _liveCaptionsService?.CheckEnvironment();
         IsLiveCaptionsSupported = liveEnv?.IsSupported ?? false;
         if (IsLiveCaptionsSupported)

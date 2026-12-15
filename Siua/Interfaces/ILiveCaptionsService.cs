@@ -9,11 +9,18 @@ public static class AudioRecognitionProviders
 {
     public const string BrowserLiveCaption = "BrowserLiveCaption";
     public const string WindowsLiveCaptions = "WindowsLiveCaptions";
+    /// <summary>本地 faster-whisper 离线转写：下载音频后本地识别，不需要实时播放。</summary>
+    public const string LocalWhisper = "LocalWhisper";
 
-    public static string Normalize(string? value) =>
-        string.Equals(value?.Trim(), BrowserLiveCaption, StringComparison.OrdinalIgnoreCase)
-            ? BrowserLiveCaption
-            : WindowsLiveCaptions;
+    public static string Normalize(string? value)
+    {
+        var trimmed = value?.Trim();
+        if (string.Equals(trimmed, BrowserLiveCaption, StringComparison.OrdinalIgnoreCase))
+            return BrowserLiveCaption;
+        if (string.Equals(trimmed, LocalWhisper, StringComparison.OrdinalIgnoreCase))
+            return LocalWhisper;
+        return WindowsLiveCaptions;
+    }
 }
 
 /// <summary>浏览器内置实时字幕识别的目标内核筛选。</summary>

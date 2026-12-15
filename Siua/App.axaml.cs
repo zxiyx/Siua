@@ -192,6 +192,7 @@ public partial class App : Application
         services.AddSingleton(sp => new Pix2TextVersionCatalogService(sp.GetRequiredService<GlobalSettings>()));
         services.AddSingleton<AiUsageService>(sp => new AiUsageService(sp.GetRequiredService<GlobalSettings>().StorageDirectory));
         services.AddSingleton<AiControlService>();
+        services.AddSingleton<SpeechTranscriptionService>();
         services.AddSingleton<ApiConnectionService>();
         services.AddSingleton<UpdateCheckService>();
         services.AddSingleton<ILogService, LogService>();
@@ -206,7 +207,8 @@ public partial class App : Application
             sp.GetRequiredService<Pix2TextService>(),
             sp.GetRequiredService<ActiveBrowserRegistry>(),
             sp.GetRequiredService<ILiveCaptionsService>(),
-            sp.GetRequiredService<AiUsageService>()));
+            sp.GetRequiredService<AiUsageService>(),
+            sp.GetRequiredService<SpeechTranscriptionService>()));
         services.AddSingleton<ScheduledTaskService>(sp => new ScheduledTaskService(
             sp.GetRequiredService<GlobalSettings>(),
             sp.GetRequiredService<ILogService>(),
@@ -215,6 +217,7 @@ public partial class App : Application
                 snapshot,
                 sp.GetRequiredService<Pix2TextService>(),
                 new AiControlService(snapshot, taskLog, token, sp.GetRequiredService<AiUsageService>()),
+                sp.GetRequiredService<SpeechTranscriptionService>(),
                 sp.GetRequiredService<ActiveBrowserRegistry>(),
                 label,
                 sp.GetRequiredService<ILiveCaptionsService>()),

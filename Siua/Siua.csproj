@@ -76,5 +76,14 @@
     <ItemGroup>
       <Folder Include="Core\zhs\" />
       <EmbeddedResource Include="Scripts\InstallPix2Text.ps1" LogicalName="Siua.InstallPix2Text.ps1" />
+      <EmbeddedResource Include="Scripts\InstallSpeechTranscription.ps1" LogicalName="Siua.InstallSpeechTranscription.ps1" />
+      <None Include="Scripts\transcribe_audio.py">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </None>
+      <None Include="Scripts\prepare_speech_model.py">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </None>
     </ItemGroup>
 </Project>
