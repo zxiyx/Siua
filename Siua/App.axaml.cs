@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -168,6 +169,7 @@ public partial class App : Application
             .AddView<CourseEditView, CourseEditViewModel>(services)
             .AddView<AccountEditView, AccountEditViewModel>(services)
             .AddView<StartView, StartViewModel>(services)
+            .AddView<BackgroundTasksView, BackgroundTasksViewModel>(services)
             .AddView<ScheduledTasksView, ScheduledTasksViewModel>(services)
             .AddView<ScheduledTaskEditorView, ScheduledTaskEditorViewModel>(services)
             .AddView<Pix2TextView, Pix2TextViewModel>(services)
@@ -247,6 +249,8 @@ public partial class App : Application
             showItem.Click += (_, _) => RestoreMainWindow(mainWindow);
             trayMenu.Items.Add(showItem);
 
+            trayMenu.Items.Add(CreateBackgroundTasksMenu(mainWindow, provider));
+
             var scheduleItem = new NativeMenuItem("定时任务");
             scheduleItem.Click += (_, _) =>
             {
@@ -281,6 +285,49 @@ public partial class App : Application
         {
             return null;
         }
+    }
+
+    private static NativeMenuItem CreateBackgroundTasksMenu(
+        Window? mainWindow,
+        IServiceProvider provider)
+    {
+        var menu = new NativeMenu();
+        var item = new NativeMenuItem("后台任务") { Menu = menu };
+
+        void Refresh()
+        {
+            menu.Items.Clear();
+            var tasks = provider.GetRequiredService<CourseTaskScheduler>().Tasks;
+            var running = tasks.Count(task => !task.IsFinished && task.Status != "排队中");
+            var queued = tasks.Count(task => task.Status == "排队中");
+            menu.Items.Add(new NativeMenuItem($"运行中 {running} · 排队中 {queued}") { IsEnabled = false });
+            menu.Items.Add(new NativeMenuItemSeparator());
+
+            if (tasks.Count == 0)
+            {
+                menu.Items.Add(new NativeMenuItem("当前没有后台任务") { IsEnabled = false });
+            }
+            else
+            {
+                foreach (var task in tasks.Take(12))
+                    menu.Items.Add(new NativeMenuItem($"{task.Label} · {task.Status}") { IsEnabled = false });
+                if (tasks.Count > 12)
+                    menu.Items.Add(new NativeMenuItem($"另有 {tasks.Count - 12} 项…") { IsEnabled = false });
+            }
+
+            menu.Items.Add(new NativeMenuItemSeparator());
+            var open = new NativeMenuItem("打开后台任务");
+            open.Click += (_, _) =>
+            {
+                RestoreMainWindow(mainWindow);
+                provider.GetRequiredService<PageNavigationService>().RequestNavigation<BackgroundTasksViewModel>();
+            };
+            menu.Items.Add(open);
+        }
+
+        Refresh();
+        item.Click += (_, _) => Refresh();
+        return item;
     }
 
     private static void RestoreMainWindow(Window? window)
