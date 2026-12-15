@@ -272,7 +272,7 @@ public sealed class XxtPageResolver
             "Xxt",
             stableCount > 0
                 ? $"任务点容器仍在变化，按当前 {stableCount} 个继续解析"
-                : "15 秒内未出现任务点，按无任务点章节处理");
+                : "15 秒内未出现任务点容器，将继续探测测验标签与内容");
     }
 
     private static async Task<string> GetAttachmentModuleAsync(ILocator iframe)
@@ -445,7 +445,13 @@ public sealed class XxtPageResolver
             // 同一章节内的卡片切换不会改变 chapterId，只比较内容 iframe 的 URL。
             _mainFrame = await WaitForStableChapterAsync(
                 cancellationToken, 20_000, previousFrame, previousUrl, null);
-            return true;
+            await ResolvePageAsync(cancellationToken);
+            if (!HasResolutionErrors && HasTest)
+                return true;
+            if (await TryRegisterLoadedTestAsync(cancellationToken, 4))
+                return true;
+            await DumpCourseTreeAsync(cancellationToken);
+            return false;
         }
         catch (TimeoutException)
         {

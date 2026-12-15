@@ -27,6 +27,8 @@ public sealed class XxtRunner
     private string? _lastFailureUrl;
     private int _failureRetries;
     private int _emptyChapterSkips;
+    private string? _pendingTestRecoveryIdentity;
+    private int _pendingTestRecoveryAttempts;
     private readonly HashSet<string> _processedChapterIdentities = new(StringComparer.Ordinal);
     private readonly StringBuilder _chapterTranscript = new();
     private readonly Pix2TextService _ocrService;
@@ -224,6 +226,20 @@ public sealed class XxtRunner
             catch (InvalidOperationException exception) when (
                 exception.Message.Contains("任务点未完成", StringComparison.Ordinal))
             {
+                var recoveryIdentity = chapterIdentity ?? _page.Url;
+                if (_pendingTestRecoveryIdentity == recoveryIdentity)
+                    _pendingTestRecoveryAttempts++;
+                else
+                {
+                    _pendingTestRecoveryIdentity = recoveryIdentity;
+                    _pendingTestRecoveryAttempts = 1;
+                }
+                if (_pendingTestRecoveryAttempts > 1)
+                {
+                    LogError($"同一章节已尝试恢复待完成测验但仍无法继续（{recoveryIdentity}），已停止以避免死循环");
+                    return ChapterResult.Failed;
+                }
+
                 // 附件已放行但章节测验还没做：直接打开课程树里的待完成测验，而不是停整章。
                 LogInfo("平台提示章节任务点未完成，正在打开待完成的章节测验");
                 if (!await resolver.OpenPendingTestNodeAsync(cancellationToken))
@@ -231,18 +247,27 @@ public sealed class XxtRunner
                     LogError("未找到可打开的待完成章节测验，已停止");
                     return ChapterResult.Failed;
                 }
-                if (resolver.HasTest && AnsweringEnabled)
+                if (!resolver.HasTest)
                 {
-                    LogInfo("已接管待完成测验的答题页面");
-                    if (!await ProcessTestsAsync(resolver, cancellationToken))
-                        return ChapterResult.Failed;
+                    LogError("已切换页面但未识别到章节测验，已停止以避免跳过任务");
+                    return ChapterResult.Failed;
                 }
-                LogInfo("已打开待完成测验，将重新解析并答题");
+                if (!AnsweringEnabled)
+                {
+                    LogError("已打开待完成测验，但自动答题未启用，已停止以避免跳过任务");
+                    return ChapterResult.Failed;
+                }
+                LogInfo("已接管待完成测验的答题页面");
+                if (!await ProcessTestsAsync(resolver, cancellationToken))
+                    return ChapterResult.Failed;
+                LogInfo("待完成测验已处理，将重新检查章节任务状态");
                 return ChapterResult.Continue;
             }
             // 只有真正进入下一节后才把旧章节记为已处理；提交后页面短暂停留不能误判死循环。
             if (!string.IsNullOrWhiteSpace(chapterIdentity) && !resolver.LastNavigationSameChapter)
                 _processedChapterIdentities.Add(chapterIdentity);
+            _pendingTestRecoveryIdentity = null;
+            _pendingTestRecoveryAttempts = 0;
             LogInfo("已进入下一节");
             _lastFailureUrl = null;
             _failureRetries = 0;
