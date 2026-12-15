@@ -24,9 +24,11 @@ public sealed class CourseTaskScheduler : IDisposable
         Pix2TextService ocr,
         ActiveBrowserRegistry? browserRegistry = null,
         ILiveCaptionsService? liveCaptionsService = null,
-        AiUsageService? aiUsageService = null)
+        AiUsageService? aiUsageService = null,
+        SpeechTranscriptionService? speechService = null)
         : this(log, (snapshot, taskLog, label, token) => new CoreService(taskLog, snapshot, ocr,
-            new AiControlService(snapshot, taskLog, token, aiUsageService), browserRegistry ?? ActiveBrowserRegistry.Default, label, liveCaptionsService)) { }
+            new AiControlService(snapshot, taskLog, token, aiUsageService), speechService ?? throw new InvalidOperationException("SpeechTranscriptionService 未注册。"),
+            browserRegistry ?? ActiveBrowserRegistry.Default, label, liveCaptionsService)) { }
     public CourseTaskScheduler(ILogService log,
         Func<GlobalSettings, ILogService, CancellationToken, ICoreService> factory)
         : this(log, (snapshot, taskLog, _, token) => factory(snapshot, taskLog, token)) { }

@@ -19,11 +19,12 @@ public sealed record AudioOptionItem(string Value, string DisplayName)
     public override string ToString() => DisplayName;
 }
 
-/// <summary>管理多方案音频识别（浏览器实时字幕 / Windows 11 系统实时字幕）、环境检测与实时识别测试。</summary>
+/// <summary>管理多方案音频识别（本地 Whisper / 浏览器实时字幕 / Windows 11 系统实时字幕）、环境检测与实时识别测试。</summary>
 public partial class LiveCaptionsViewModel : PageBase, IDisposable
 {
     private readonly GlobalSettings _settings;
     private readonly ILiveCaptionsService _liveCaptionsService;
+    private readonly SpeechTranscriptionService _speechService;
     private readonly ILogService _logService;
     private readonly ToastService? _toastService;
     private bool _initialized;
@@ -57,17 +58,22 @@ public partial class LiveCaptionsViewModel : PageBase, IDisposable
     public bool IsBrowserProvider =>
         string.Equals(_settings.AudioRecognitionProvider, AudioRecognitionProviders.BrowserLiveCaption, StringComparison.OrdinalIgnoreCase);
 
-    public bool IsWindows11Provider => !IsBrowserProvider;
+    public bool IsLocalWhisperProvider =>
+        string.Equals(_settings.AudioRecognitionProvider, AudioRecognitionProviders.LocalWhisper, StringComparison.Ordinal);
+
+    public bool IsWindows11Provider => !IsBrowserProvider && !IsLocalWhisperProvider;
 
     public LiveCaptionsViewModel(
         GlobalSettings settings,
         ILiveCaptionsService liveCaptionsService,
+        SpeechTranscriptionService speechService,
         ILogService logService,
         ToastService? toastService = null)
         : base("音频识别", MaterialIconKind.Headphones, 5)
     {
         _settings = settings;
         _liveCaptionsService = liveCaptionsService;
+        _speechService = speechService;
         _logService = logService;
         _toastService = toastService;
 
@@ -77,6 +83,46 @@ public partial class LiveCaptionsViewModel : PageBase, IDisposable
     }
 
     public Func<string, Task>? ClipboardCopyHandler { get; set; }
+
+    // ---- 本地 Whisper ----
+    public bool IsWhisperReady => _speechService.IsReady;
+    public bool IsWhisperMissing => !IsWhisperReady;
+    public string WhisperBadgeText => IsWhisperReady ? "已就绪" : "未安装";
+    public string WhisperStatusText => IsWhisperReady
+        ? "本地转写环境与模型已就绪，听力题将下载音频后离线识别，无需实时播放"
+        : "首次使用需下载独立 Python 环境与 large-v3-turbo 模型（约 1.6GB），仅下载一次";
+    public string WhisperInstallButtonText => IsInstallingWhisper ? "安装中…" : "安装";
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(InstallWhisperCommand))]
+    [NotifyPropertyChangedFor(nameof(WhisperInstallButtonText))]
+    private bool _isInstallingWhisper;
+
+    private bool CanInstallWhisper() => !IsInstallingWhisper && !IsWhisperReady;
+
+    [RelayCommand(CanExecute = nameof(CanInstallWhisper))]
+    public async Task InstallWhisperAsync()
+    {
+        IsInstallingWhisper = true;
+        try
+        {
+            var ok = await _speechService.InstallAsync();
+            if (ok)
+            {
+                _toastService?.Show("本地 Whisper 安装完成，已可用于听力题");
+                _settings.AudioRecognitionProvider = AudioRecognitionProviders.LocalWhisper;
+            }
+            else
+            {
+                ErrorMessage = _speechService.ErrorMessage ?? "本地 Whisper 安装失败，请查看运行日志。";
+            }
+        }
+        finally
+        {
+            IsInstallingWhisper = false;
+            RefreshEnvironment();
+        }
+    }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RefreshEnvironmentCommand))]
@@ -99,14 +145,18 @@ public partial class LiveCaptionsViewModel : PageBase, IDisposable
     [ObservableProperty] private string _osSubtitle = "检查 Windows 版本与当前音频识别方案支持情况";
     public string OsBadgeText => IsSupported ? "已支持" : "不可用";
     public string EnvReadyStatusText => IsSupported
-        ? (IsBrowserProvider ? "Win10 / Win11 通用方案" : "Win11 系统方案")
+        ? (IsLocalWhisperProvider ? "本地离线方案" : IsBrowserProvider ? "Win10 / Win11 通用方案" : "Win11 系统方案")
         : "当前环境不支持";
-    public string MuteStrategyStatusText => _settings.IsMuted
-        ? "静音模式（仅听力题临时放声）"
-        : "全程有声播放";
+    public string MuteStrategyStatusText => IsLocalWhisperProvider
+        ? "无需放声（下载后本地识别）"
+        : _settings.IsMuted
+            ? "静音模式（仅听力题临时放声）"
+            : "全程有声播放";
     public string ChannelReadyStatusText => IsRunning
         ? (IsCaptionElementReady ? "已连接字幕控件" : "监听中 · 等待音频产生字幕")
-        : "未启动（执行听力题时会自动开启）";
+        : IsLocalWhisperProvider
+            ? (IsWhisperReady ? "已就绪（执行听力题时自动下载并转写）" : "未安装（将回退到实时字幕方案）")
+            : "未启动（执行听力题时会自动开启）";
 
     [ObservableProperty] private string _unsupportedReason = string.Empty;
 
@@ -187,6 +237,7 @@ public partial class LiveCaptionsViewModel : PageBase, IDisposable
         _settings.AudioRecognitionProvider = normalized;
         OnPropertyChanged(nameof(IsBrowserProvider));
         OnPropertyChanged(nameof(IsWindows11Provider));
+        OnPropertyChanged(nameof(IsLocalWhisperProvider));
         RefreshEnvironment();
     }
 
@@ -350,6 +401,12 @@ public partial class LiveCaptionsViewModel : PageBase, IDisposable
 
     private void ApplySnapshot(LiveCaptionsEnvironmentSnapshot env)
     {
+        if (IsLocalWhisperProvider)
+        {
+            ApplyWhisperSnapshot();
+            return;
+        }
+
         IsSupported = env.IsSupported;
         HasExecutable = env.HasExecutable;
         UnsupportedReason = env.UnsupportedReason;
@@ -386,6 +443,31 @@ public partial class LiveCaptionsViewModel : PageBase, IDisposable
         OnPropertyChanged(nameof(MuteStrategyStatusText));
         if (!env.IsSupported && _settings.EnableListeningTranscription)
             _settings.EnableListeningTranscription = false;
+    }
+
+    private void ApplyWhisperSnapshot()
+    {
+        IsSupported = true;
+        HasExecutable = IsWhisperReady;
+        UnsupportedReason = string.Empty;
+        OsDisplayText = "本地 Whisper 离线转写";
+        OsSubtitle = "下载听力音频后在本地识别，不依赖系统字幕、不需要实时播放，速度远快于实时方案";
+        ComponentTitle = "faster-whisper large-v3-turbo";
+        ComponentSubtitle = IsWhisperReady
+            ? "运行环境与模型已就绪"
+            : "尚未安装；点击右侧「安装」下载独立环境与模型（约 1.6GB）";
+        CaptionStateTitle = "识别方式";
+        CaptionStateSubtitle = "下载音频 → 本地转写 → 作为答题上下文；失败时自动回退到上方实时字幕方案";
+        IsCaptionElementReady = IsWhisperReady;
+
+        OnPropertyChanged(nameof(IsWhisperReady));
+        OnPropertyChanged(nameof(IsWhisperMissing));
+        OnPropertyChanged(nameof(WhisperBadgeText));
+        OnPropertyChanged(nameof(WhisperStatusText));
+        OnPropertyChanged(nameof(EnvReadyStatusText));
+        OnPropertyChanged(nameof(ChannelReadyStatusText));
+        OnPropertyChanged(nameof(MuteStrategyStatusText));
+        InstallWhisperCommand.NotifyCanExecuteChanged();
     }
 
     private void SyncRuntimeFlags()
@@ -433,6 +515,7 @@ public partial class LiveCaptionsViewModel : PageBase, IDisposable
         {
             OnPropertyChanged(nameof(IsBrowserProvider));
             OnPropertyChanged(nameof(IsWindows11Provider));
+            OnPropertyChanged(nameof(IsLocalWhisperProvider));
             OnPropertyChanged(nameof(SelectedBrowserTargetOption));
             RefreshEnvironment();
         }

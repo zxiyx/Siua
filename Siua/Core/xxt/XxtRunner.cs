@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -25,7 +26,9 @@ public sealed class XxtRunner
     private readonly ILogService _logService;
     private readonly Pix2TextService _ocrService;
     private readonly AiControlService _aiControlService;
+    private readonly SpeechTranscriptionService _speechService;
     private readonly ILiveCaptionsService? _liveCaptionsService;
+    private readonly Dictionary<string, string> _transcriptsByAudioUrl = new(StringComparer.Ordinal);
     private readonly OverlayInterceptor _overlayInterceptor;
     public bool CompletedSuccessfully { get; private set; }
 
@@ -35,6 +38,7 @@ public sealed class XxtRunner
         ILogService logService,
         Pix2TextService ocrService,
         AiControlService aiControlService,
+        SpeechTranscriptionService speechService,
         ILiveCaptionsService? liveCaptionsService = null)
     {
         _page = page;
@@ -42,6 +46,7 @@ public sealed class XxtRunner
         _logService = logService;
         _ocrService = ocrService;
         _aiControlService = aiControlService;
+        _speechService = speechService;
         _liveCaptionsService = liveCaptionsService;
         _overlayInterceptor = new OverlayInterceptor(settings, logService, LearningPlatformCatalog.XueXiTong);
     }
@@ -612,6 +617,21 @@ public sealed class XxtRunner
         string label,
         CancellationToken cancellationToken)
     {
+        if (_settings.AudioRecognitionProvider == AudioRecognitionProviders.LocalWhisper)
+        {
+            if (_speechService.IsReady)
+            {
+                var transcript = await CaptureWhisperTranscriptsAsync(audios, label, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(transcript))
+                    return transcript;
+                LogInfo("本地 Whisper 未能完成听力转写，回退到实时字幕方案");
+            }
+            else
+            {
+                LogInfo("本地 Whisper 未安装，回退到实时字幕方案（可在「音频识别」页面安装）");
+            }
+        }
+
         if (_liveCaptionsService is null)
         {
             DisableAutoTest("已检测到听力音频，但音频识别服务未初始化，已停止自动答题");
@@ -678,6 +698,44 @@ public sealed class XxtRunner
         var combined = string.Join("\n", parts);
         var wordCount = combined.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
         LogInfo($"{label}识别完成，共提取 {wordCount} 个词，已附带发送给 AI 作答");
+        return combined;
+    }
+
+    private async Task<string?> CaptureWhisperTranscriptsAsync(
+        IReadOnlyList<XxtAudioTarget> audios,
+        string label,
+        CancellationToken cancellationToken)
+    {
+        var parts = new List<string>(audios.Count);
+        foreach (var target in audios)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var source = await target.MediaElement.EvaluateAsync<string?>("""
+                element => element.currentSrc || element.getAttribute('src') ||
+                    element.querySelector('source[src]')?.getAttribute('src') || null
+                """).WaitAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(source))
+                return null;
+
+            if (!_transcriptsByAudioUrl.TryGetValue(source, out var transcript))
+            {
+                LogInfo($"检测到课程音频，开始本地下载并转写：{label}");
+                var audio = await _speechService.DownloadAudioAsync(
+                    _page.Context.APIRequest, source, _page.Url, cancellationToken);
+                if (audio is null || audio.Length == 0)
+                    return null;
+
+                var extension = Path.GetExtension(new Uri(source).AbsolutePath);
+                transcript = await _speechService.TranscribeAsync(audio, extension, cancellationToken);
+                if (string.IsNullOrWhiteSpace(transcript))
+                    return null;
+                _transcriptsByAudioUrl[source] = transcript;
+            }
+            parts.Add(transcript.Trim());
+        }
+
+        var combined = string.Join("\n", parts);
+        LogInfo($"{label}本地转写完成，共提取 {combined.Length} 个字符，已附带发送给 AI 作答");
         return combined;
     }
 

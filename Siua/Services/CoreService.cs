@@ -29,6 +29,7 @@ public sealed class CoreService : ICoreService
     private readonly Pix2TextService _ocrService;
     private readonly AiControlService _aiControlService;
     private readonly ILiveCaptionsService? _liveCaptionsService;
+    private readonly SpeechTranscriptionService _speechService;
     private readonly ActiveBrowserRegistry _browserRegistry;
     private readonly string _taskLabel;
     private readonly string _sessionId = Guid.NewGuid().ToString("N");
@@ -57,6 +58,7 @@ public sealed class CoreService : ICoreService
         GlobalSettings settings,
         Pix2TextService pix2TextService,
         AiControlService aiControlService,
+        SpeechTranscriptionService speechService,
         ActiveBrowserRegistry? browserRegistry = null,
         string? taskLabel = null,
         ILiveCaptionsService? liveCaptionsService = null)
@@ -65,6 +67,7 @@ public sealed class CoreService : ICoreService
         _settings = settings;
         _ocrService = pix2TextService;
         _aiControlService = aiControlService;
+        _speechService = speechService;
         _liveCaptionsService = liveCaptionsService;
         _browserRegistry = browserRegistry ?? ActiveBrowserRegistry.Default;
         _taskLabel = taskLabel ?? string.Empty;
@@ -350,6 +353,7 @@ public sealed class CoreService : ICoreService
                 _logService,
                 _ocrService,
                 _aiControlService,
+                _speechService,
                 _liveCaptionsService);
             var more = await _xxtRunner.RunAsync(cancellationToken);
             CompletedSuccessfully = _xxtRunner.CompletedSuccessfully;
