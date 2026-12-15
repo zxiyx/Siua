@@ -29,6 +29,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
     public NavigationEntry[] Navigation { get; } =
     [
         new("start", "开始刷课", MaterialIconKind.PlayCircleOutline),
+        new("tasks", "后台任务", MaterialIconKind.ViewDashboardOutline),
         new("schedule", "定时任务", MaterialIconKind.ClockOutline),
         new("logs", "运行日志", MaterialIconKind.TextBoxOutline),
         new("courses", "课程管理", MaterialIconKind.BookOpenVariant),
@@ -41,9 +42,9 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         new("about", "关于", MaterialIconKind.InformationOutline)
     ];
 
-    public NavigationEntry[] PrimaryNavigation => Navigation[..3];
-    public NavigationEntry[] ConfigNavigation => Navigation[3..10];
-    public NavigationEntry AboutNavigation => Navigation[10];
+    public NavigationEntry[] PrimaryNavigation => Navigation[..4];
+    public NavigationEntry[] ConfigNavigation => Navigation[4..11];
+    public NavigationEntry AboutNavigation => Navigation[11];
     public string ActivePageTitle => SelectedNavigation?.Title ?? "开始刷课";
 
     [ObservableProperty]
@@ -183,6 +184,7 @@ public partial class MainViewModel : ViewModelBase, IDisposable
         {
             CancelAiProbeIfLeaving(key);
             if (key == "start") ActivePage = Pages.OfType<StartViewModel>().FirstOrDefault();
+            else if (key == "tasks") ActivePage = Pages.OfType<BackgroundTasksViewModel>().FirstOrDefault();
             else if (key == "schedule") ActivePage = Pages.OfType<ScheduledTasksViewModel>().FirstOrDefault();
             else if (key == "logs") ActivePage = Pages.OfType<LogViewModel>().FirstOrDefault();
             else if (key == "pix2text") ActivePage = Pages.OfType<Pix2TextViewModel>().FirstOrDefault();

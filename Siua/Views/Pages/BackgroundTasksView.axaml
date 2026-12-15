@@ -1,0 +1,175 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Siua.ViewModels"
+             xmlns:co="using:Siua.Common"
+             xmlns:ctrl="using:Siua.Controls"
+             xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
+             x:Class="Siua.Views.Pages.BackgroundTasksView"
+             x:DataType="vm:BackgroundTasksViewModel">
+  <Grid Margin="22,4,22,24" RowDefinitions="Auto,*" RowSpacing="14">
+    <ctrl:TuiPageHeader Grid.Row="0"
+                        Title="后台任务"
+                        Subtitle="离开页面后，刷课和定时任务仍会继续执行"
+                        BadgeText="{Binding SummaryText}">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button Classes="tui-btn ghost compact"
+                Content="运行日志"
+                Command="{Binding OpenLogsCommand}"/>
+        <Button Classes="tui-btn primary compact"
+                Content="新建任务"
+                Command="{Binding CreateTaskCommand}"/>
+      </StackPanel>
+    </ctrl:TuiPageHeader>
+
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="14" MaxWidth="1000" Margin="0,0,0,8">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+          <Border Classes="tui-segments" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+              <Button Classes="tui-seg"
+                      Classes.active="{Binding IsRunningTab}"
+                      Content="运行中"
+                      Command="{Binding SelectTabCommand}"
+                      CommandParameter="running"/>
+              <Button Classes="tui-seg"
+                      Classes.active="{Binding IsRecentTab}"
+                      Content="最近任务"
+                      Command="{Binding SelectTabCommand}"
+                      CommandParameter="recent"/>
+            </StackPanel>
+          </Border>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Classes="tui-btn danger compact"
+                    Content="停止全部课程"
+                    IsVisible="{Binding CanStopCourses}"
+                    Command="{Binding StopAllCoursesCommand}"/>
+          </StackPanel>
+        </Grid>
+
+        <StackPanel IsVisible="{Binding IsRunningTab}" Spacing="14">
+          <Border Classes="tui-panel" Padding="18,14" IsVisible="{Binding HasActiveScheduledTask}">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+              <icons:MaterialIcon Kind="ClockOutline" Width="22" Height="22"
+                                  Foreground="{DynamicResource TuiAccent}" VerticalAlignment="Center"/>
+              <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                <TextBlock Text="{Binding ActiveScheduledTask.Name}" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding ActiveScheduledProgress}" Classes="muted"/>
+              </StackPanel>
+              <Button Grid.Column="2" Classes="tui-btn danger compact"
+                      Content="停止"
+                      Command="{Binding StopScheduledTaskCommand}"
+                      VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
+
+          <ItemsControl ItemsSource="{Binding ActiveCourseTasks}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="co:CourseTask">
+                <Border Classes="tui-card" Margin="0,0,0,8">
+                  <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
+                    <icons:MaterialIcon Kind="PlayCircleOutline" Width="21" Height="21"
+                                        Foreground="{DynamicResource TuiAccent}" VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Label}" FontWeight="SemiBold"/>
+                      <TextBlock Classes="muted">
+                        <Run Text="{Binding Platform}"/>
+                        <Run Text=" · "/>
+                        <Run Text="{Binding AccountName}"/>
+                      </TextBlock>
+                    </StackPanel>
+                    <Border Grid.Column="2" Classes="tui-badge" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Status}" Classes="badge-text"/>
+                    </Border>
+                    <Button Grid.Column="3" Classes="tui-btn danger compact"
+                            Content="停止"
+                            Command="{Binding StopCommand}"
+                            VerticalAlignment="Center"/>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <StackPanel IsVisible="{Binding HasUpcomingScheduledTasks}" Spacing="8" Margin="0,4,0,0">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="即将执行的定时任务" Classes="section-title" VerticalAlignment="Center"/>
+              <Button Grid.Column="1" Classes="tui-btn ghost compact"
+                      Content="管理定时任务"
+                      Command="{Binding OpenSchedulesCommand}"/>
+            </Grid>
+            <ItemsControl ItemsSource="{Binding UpcomingScheduledTasks}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="co:ScheduledTaskItem">
+                  <Border Classes="tui-card" Margin="0,0,0,8">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                      <icons:MaterialIcon Kind="ClockOutline" Width="20" Height="20"
+                                          Foreground="{DynamicResource TuiSubtle}" VerticalAlignment="Center"/>
+                      <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding TargetMetaText}" Classes="muted"/>
+                      </StackPanel>
+                      <TextBlock Grid.Column="2" Text="{Binding NextRunText}" Classes="muted" VerticalAlignment="Center"/>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+
+          <StackPanel IsVisible="{Binding !HasRunningContent}"
+                      Spacing="10" Margin="0,28" HorizontalAlignment="Center">
+            <icons:MaterialIcon Kind="PlaylistPlay" Width="28" Height="28"
+                                Foreground="{DynamicResource TuiSubtle}" HorizontalAlignment="Center"/>
+            <TextBlock Text="现在没有后台任务" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+            <TextBlock Text="开始一门课程后，可以在这里查看进度，或离开页面让它继续运行。"
+                       Classes="muted" HorizontalAlignment="Center" TextWrapping="Wrap" MaxWidth="440"/>
+            <Button Classes="tui-btn primary compact"
+                    Content="开始新任务"
+                    Command="{Binding CreateTaskCommand}"
+                    HorizontalAlignment="Center"/>
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel IsVisible="{Binding IsRecentTab}" Spacing="14">
+          <ItemsControl ItemsSource="{Binding RecentCourseTasks}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="co:CourseTask">
+                <Border Classes="tui-card" Margin="0,0,0,8">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <icons:MaterialIcon Kind="History" Width="20" Height="20"
+                                        Foreground="{DynamicResource TuiSubtle}" VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Label}" FontWeight="SemiBold"/>
+                      <TextBlock Classes="muted">
+                        <Run Text="{Binding Platform}"/>
+                        <Run Text=" · "/>
+                        <Run Text="{Binding AccountName}"/>
+                      </TextBlock>
+                    </StackPanel>
+                    <Border Grid.Column="2" Classes="tui-badge" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Status}" Classes="badge-text"/>
+                    </Border>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <StackPanel IsVisible="{Binding !HasRecentCourseTasks}"
+                      Spacing="10" Margin="0,28" HorizontalAlignment="Center">
+            <icons:MaterialIcon Kind="History" Width="28" Height="28"
+                                Foreground="{DynamicResource TuiSubtle}" HorizontalAlignment="Center"/>
+            <TextBlock Text="还没有已结束的课程任务" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+            <TextBlock Text="完成、停止或失败的课程会保留在这里，直到本次程序退出。"
+                       Classes="muted" HorizontalAlignment="Center" TextWrapping="Wrap" MaxWidth="440"/>
+          </StackPanel>
+
+          <Button Classes="tui-btn ghost compact"
+                  Content="查看完整运行日志"
+                  Command="{Binding OpenLogsCommand}"
+                  HorizontalAlignment="Left"/>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>
