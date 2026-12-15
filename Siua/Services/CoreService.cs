@@ -351,8 +351,10 @@ public sealed class CoreService : ICoreService
                 _ocrService,
                 _aiControlService,
                 _liveCaptionsService);
-            var more = await _xxtRunner.RunAsync(cancellationToken);
+            var result = await _xxtRunner.RunAsync(cancellationToken);
             CompletedSuccessfully = _xxtRunner.CompletedSuccessfully;
+            // ChapterResult：Continue 继续主循环；Complete/Failed 都结束，区别只在是否算成功。
+            var more = result == ChapterResult.Continue;
             return more && IsSessionActive;
         }
         catch (OperationCanceledException) when (!IsSessionActive)

@@ -377,9 +377,18 @@ public sealed class ZhsRunner
             return DisableAutoTest("智慧树题目 OCR 识别异常，已关闭自动答题并结束刷课");
         }
 
-        var answer = await _aiControlService.GetAnswer(questionText);
+        // 与学习通同一约束：把网页真实选项交给 AI，越界答案在点击前拒绝。
+        var answer = await _aiControlService.GetAnswer(
+            questionText,
+            question.Answers.Select(option => (option.Marker, option.Text)).ToArray(),
+            question.AllowsMultipleAnswers);
         if (string.IsNullOrWhiteSpace(answer))
             return DisableAutoTest("AI 配置或回答异常，已关闭智慧树自动答题");
+        if (!AnswerMatcher.IsAnswerWithinOptions(
+                answer,
+                question.Answers.Select(option => option.Marker).ToArray(),
+                question.AllowsMultipleAnswers))
+            return DisableAutoTest("AI 返回的答案包含不存在的选项或不符合题型，已关闭自动答题");
 
         LogInfo(AnswerLogFormatter.Format(question.Number, questionIndex, answer));
         var selected = new List<ZhsAnswerOption>();
