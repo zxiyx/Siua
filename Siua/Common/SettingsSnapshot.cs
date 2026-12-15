@@ -9,7 +9,7 @@ internal sealed class SettingsSnapshot
 {
     public string CurrentPlatform { get; set; } = "学习通";
     public string ThemeMode { get; set; } = "Light";
-    public string AccentColor { get; set; } = "neutral";
+    public string AccentColor { get; set; } = "red";
     public bool MultiCourseMode { get; set; }
     public int MaxConcurrentCourses { get; set; } = 2;
     public string Pix2TextExecutablePath { get; set; } = Path.Combine("Pix2TextRuntime", "Scripts", "p2t.exe");

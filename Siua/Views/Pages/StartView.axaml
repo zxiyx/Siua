@@ -6,11 +6,11 @@
              xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              x:Class="Siua.Views.Pages.StartView"
              x:DataType="vm:StartViewModel">
-  <Grid Margin="32,4,32,28" RowDefinitions="Auto,*" RowSpacing="16">
+  <Grid Margin="22,4,22,24" RowDefinitions="Auto,*" RowSpacing="14">
     <!-- Page Header -->
     <ctrl:TuiPageHeader Grid.Row="0"
-                        Title="开始刷课"
-                        Subtitle="选择要刷的课程并开始任务"
+                        Title="课程工作台"
+                        Subtitle="选择平台，配置本次学习任务"
                         BadgeText="{Binding PlatformAvailabilityText}">
       <Border Classes="tui-segments">
         <StackPanel Orientation="Horizontal" Spacing="2">
@@ -37,11 +37,11 @@
     <ScrollViewer Grid.Row="1"
                   IsVisible="{Binding IsTaskTab}"
                   HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Spacing="16" Margin="0,0,0,8">
-        <Grid ColumnDefinitions="*,332" ColumnSpacing="16">
+      <StackPanel Spacing="14" Margin="0,0,0,8" MaxWidth="1000">
+        <StackPanel Spacing="14">
           <!-- Course Selection Panel -->
           <Border Grid.Column="0" Classes="tui-panel" Padding="0">
-            <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" MinHeight="316">
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto">
               <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="20,16,20,12">
                 <StackPanel Spacing="2" VerticalAlignment="Center">
                   <TextBlock Text="课程列表" Classes="section-title"/>
@@ -224,7 +224,8 @@
                         Classes.stop-mode="{Binding IsStopAction}"
                         Content="{Binding RunButtonText}"
                         Command="{Binding StartRunningCommand}"
-                        HorizontalAlignment="Stretch"/>
+                        HorizontalAlignment="Right"
+                        MinWidth="120"/>
                 <TextBlock IsVisible="{Binding HasTaskMessage}"
                            Text="{Binding TaskMessage}"
                            Foreground="{DynamicResource TuiDanger}"
@@ -233,10 +234,10 @@
               </StackPanel>
             </StackPanel>
           </Border>
-        </Grid>
+        </StackPanel>
 
         <!-- Task Queue Panel -->
-        <Border Classes="tui-panel" Padding="0">
+        <Border Classes="tui-panel" Padding="0" IsVisible="{Binding HasTasks}">
           <StackPanel>
             <Grid ColumnDefinitions="*,Auto" Margin="20,16,20,12">
               <TextBlock Text="任务队列" Classes="section-title" VerticalAlignment="Center"/>

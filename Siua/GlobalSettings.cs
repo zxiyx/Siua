@@ -42,7 +42,7 @@ public partial class GlobalSettings : ObservableObject, IDisposable
 
     [ObservableProperty] private string _currentPlatform = "学习通";
     [ObservableProperty] private string _themeMode = "Light";
-    [ObservableProperty] private string _accentColor = "neutral";
+    [ObservableProperty] private string _accentColor = "red";
     [ObservableProperty] private string _pix2TextExecutablePath = Path.Combine("Pix2TextRuntime", "Scripts", "p2t.exe");
     [ObservableProperty] private string _pix2TextHost = "127.0.0.1";
     [ObservableProperty] private int _pix2TextPort = 8503;
