@@ -188,6 +188,7 @@ public sealed class CoreService : ICoreService
 
             _logService.AddLog(platform == LearningPlatformCatalog.ZhiHuiShu
                 ? "登录成功，目标课程已加载" : "登录成功");
+            await ApplyBrowserFocusGuardAsync();
             try
             {
                 var pageTitle = await _page.TitleAsync();
@@ -419,6 +420,44 @@ public sealed class CoreService : ICoreService
 
         DisposeBrowserResources();
         session?.Dispose();
+    }
+
+    private async Task ApplyBrowserFocusGuardAsync()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 19041))
+            return;
+        try
+        {
+            if (_browser is null)
+                return;
+            await using var session = await _browser.NewBrowserCDPSessionAsync();
+            if (session is null)
+                return;
+
+            var response = (await session.SendAsync("SystemInfo.getProcessInfo")).GetValueOrDefault();
+            if (response.ValueKind != System.Text.Json.JsonValueKind.Object ||
+                !response.TryGetProperty("processInfo", out var processes) ||
+                processes.ValueKind != System.Text.Json.JsonValueKind.Array)
+                return;
+
+            foreach (var process in processes.EnumerateArray())
+            {
+                if (!process.TryGetProperty("type", out var type) ||
+                    type.ValueKind != System.Text.Json.JsonValueKind.String)
+                    continue;
+                if (type.GetString() != "browser")
+                    continue;
+                if (process.TryGetProperty("id", out var id) &&
+                    id.ValueKind == System.Text.Json.JsonValueKind.Number &&
+                    id.TryGetInt64(out var processId))
+                    BrowserWindowFocusGuard.Apply(checked((int)processId));
+                break;
+            }
+        }
+        catch
+        {
+            // 焦点防护是体验优化，失败不影响刷课流程。
+        }
     }
 
     public void Dispose()
