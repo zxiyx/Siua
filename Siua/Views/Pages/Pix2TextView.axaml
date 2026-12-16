@@ -5,6 +5,7 @@
              xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              x:Class="Siua.Views.Pages.Pix2TextView"
              x:DataType="vm:Pix2TextViewModel">
+  <Grid>
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="32,4,32,28" Spacing="16">
       <!-- Page Header -->
@@ -358,4 +359,59 @@
       </Border>
     </StackPanel>
   </ScrollViewer>
+
+    <!-- 卸载确认：删除运行环境会清掉已下载的 Python 与推理依赖，必须二次确认。 -->
+    <Grid IsVisible="{Binding HasPendingRemove}"
+          Background="#59000000">
+      <Border Classes="tui-dialog"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Margin="16">
+        <StackPanel Spacing="16" MaxWidth="420">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <Border Background="{DynamicResource TuiDangerBg}"
+                    CornerRadius="10"
+                    Width="38"
+                    Height="38"
+                    VerticalAlignment="Center">
+              <icons:MaterialIcon Kind="DeleteOutline"
+                                  Width="19"
+                                  Height="19"
+                                  Foreground="{DynamicResource TuiDanger}"/>
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+              <TextBlock Text="删除运行环境组件"
+                         FontSize="17"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource TuiText}"/>
+              <TextBlock Text="删除后需重新下载，无法撤销"
+                         FontSize="12.5"
+                         Foreground="{DynamicResource TuiSubtle}"/>
+            </StackPanel>
+          </Grid>
+
+          <TextBlock Text="{Binding RemoveConfirmMessage}"
+                     FontSize="13"
+                     LineHeight="20"
+                     Foreground="{DynamicResource TuiMuted}"
+                     TextWrapping="Wrap"/>
+
+          <StackPanel Orientation="Horizontal"
+                      HorizontalAlignment="Right"
+                      Spacing="10"
+                      Margin="0,4,0,0">
+            <Button Classes="tui-btn outline"
+                    Content="取消"
+                    Command="{Binding CancelRemoveCommand}"
+                    IsCancel="True"
+                    Padding="18,8"/>
+            <Button Classes="tui-btn danger"
+                    Content="确认删除"
+                    Command="{Binding ConfirmRemoveCommand}"
+                    Padding="18,8"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
 </UserControl>

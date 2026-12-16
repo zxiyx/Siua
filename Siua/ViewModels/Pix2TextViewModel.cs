@@ -37,6 +37,23 @@ public partial class Pix2TextViewModel : PageBase
     private readonly ToastService? _toastService;
     private bool _initialized;
 
+    public enum PendingRemoveKind { None, Runtime, LocalUv }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPendingRemove))]
+    [NotifyPropertyChangedFor(nameof(RemoveConfirmMessage))]
+    private PendingRemoveKind _pendingRemove = PendingRemoveKind.None;
+
+    public bool HasPendingRemove => PendingRemove != PendingRemoveKind.None;
+    public string RemoveConfirmMessage => PendingRemove switch
+    {
+        PendingRemoveKind.Runtime =>
+            "确定要删除 Pix2Text 运行环境吗？删除后需要重新下载 Python 3.11 和推理依赖才能继续识别文字。",
+        PendingRemoveKind.LocalUv =>
+            "确定要删除 Siua 内置 uv 吗？删除后需要重新下载 uv 才能安装 Python 3.11 和推理依赖。",
+        _ => string.Empty
+    };
+
     public Pix2TextViewModel(
         GlobalSettings settings,
         Pix2TextService pix2TextService,
@@ -473,18 +490,36 @@ public partial class Pix2TextViewModel : PageBase
     }
 
     [RelayCommand(CanExecute = nameof(CanUninstallRuntime))]
-    public async Task UninstallRuntimeAsync()
+    public void UninstallRuntime()
     {
+        PendingRemove = PendingRemoveKind.Runtime;
+    }
+
+    [RelayCommand]
+    private void CancelRemove() => PendingRemove = PendingRemoveKind.None;
+
+    [RelayCommand]
+    private async Task ConfirmRemoveAsync()
+    {
+        var kind = PendingRemove;
+        PendingRemove = PendingRemoveKind.None;
+        if (kind == PendingRemoveKind.None)
+            return;
+
         ErrorMessage = string.Empty;
         NoticeMessage = string.Empty;
         IsBusy = true;
-        OperationTitle = "正在清理 Pix2Text 运行环境";
-        OperationStatus = "停止服务并删除 Pix2TextRuntime…";
+        OperationTitle = kind == PendingRemoveKind.Runtime ? "正在清理 Pix2Text 运行环境" : "正在移除内置 uv";
+        OperationStatus = kind == PendingRemoveKind.Runtime
+            ? "停止服务并删除 Pix2TextRuntime…"
+            : "清理 Siua 本地 uv 目录…";
         IsProgressIndeterminate = true;
 
         try
         {
-            bool ok = await _pix2TextService.UninstallRuntimeAsync();
+            bool ok = kind == PendingRemoveKind.Runtime
+                ? await _pix2TextService.UninstallRuntimeAsync()
+                : await _pix2TextService.RemoveLocalUvAsync();
             if (!ok && !string.IsNullOrWhiteSpace(_pix2TextService.ErrorMessage))
                 ErrorMessage = _pix2TextService.ErrorMessage!;
         }
@@ -497,27 +532,9 @@ public partial class Pix2TextViewModel : PageBase
     }
 
     [RelayCommand(CanExecute = nameof(CanRemoveLocalUv))]
-    public async Task RemoveLocalUvAsync()
+    public void RemoveLocalUv()
     {
-        ErrorMessage = string.Empty;
-        NoticeMessage = string.Empty;
-        IsBusy = true;
-        OperationTitle = "正在移除内置 uv";
-        OperationStatus = "清理 Siua 本地 uv 目录…";
-        IsProgressIndeterminate = true;
-
-        try
-        {
-            bool ok = await _pix2TextService.RemoveLocalUvAsync();
-            if (!ok && !string.IsNullOrWhiteSpace(_pix2TextService.ErrorMessage))
-                ErrorMessage = _pix2TextService.ErrorMessage!;
-        }
-        finally
-        {
-            IsBusy = false;
-            IsProgressIndeterminate = false;
-            await RefreshInstalledAndCatalogMarksAsync();
-        }
+        PendingRemove = PendingRemoveKind.LocalUv;
     }
 
     public void SimulateProgressForPreview(string title, string status, double percent, bool isIndeterminate = false)

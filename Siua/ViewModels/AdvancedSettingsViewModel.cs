@@ -71,6 +71,7 @@ public partial class AdvancedSettingsViewModel : PageBase
     [ObservableProperty] private string _statusBannerMessage = string.Empty;
     [ObservableProperty] private NotificationType _statusBannerSeverity = NotificationType.Information;
     [ObservableProperty] private bool _isStatusBannerOpen;
+    [ObservableProperty] private bool _isClearVirtualEnvConfirmOpen;
 
     public bool IsChinaAccelerated => Settings.UseChinaMirrorAcceleration;
     public bool CanEditNetworkConfig => !Settings.UseChinaMirrorAcceleration;
@@ -237,8 +238,15 @@ public partial class AdvancedSettingsViewModel : PageBase
     }
 
     [RelayCommand(CanExecute = nameof(CanRunTroubleshooting))]
-    private async Task ClearVirtualEnvAsync()
+    private void ClearVirtualEnv() => IsClearVirtualEnvConfirmOpen = true;
+
+    [RelayCommand]
+    private void CancelClearVirtualEnv() => IsClearVirtualEnvConfirmOpen = false;
+
+    [RelayCommand]
+    private async Task ConfirmClearVirtualEnvAsync()
     {
+        IsClearVirtualEnvConfirmOpen = false;
         IsBusy = true;
         try
         {

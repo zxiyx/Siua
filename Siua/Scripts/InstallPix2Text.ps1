@@ -3,6 +3,7 @@
 Pix2Text 安装/修复器。独立运行时先退出 Siua；在桌面右键运行会提示输入 Siua.exe 所在目录。
 放在 Siua.exe 旁边运行时自动使用该目录。也可指定：
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\InstallPix2Text.ps1 -InstallDirectory "D:\Siua"
+运行环境与下载缓存默认位于 %LOCALAPPDATA%\Siua\Tools，不要求 Program Files 可写。
 默认复用可用环境；验证失败自动修复核心依赖。-Upgrade 更新其他依赖，但仍遵守核心兼容版本。
 -NoPause 适用于软件内调用，必须传入 -InstallDirectory 或将脚本放在 Siua.exe 旁边。
 默认自动配置当前用户 PATH；-NoUserPath 可跳过 PATH 写入。
@@ -13,6 +14,7 @@ uv/Python 镜像：https://mirrors.ustc.edu.cn/help/github-release.html
 [CmdletBinding()]
 param(
     [string]$InstallDirectory = '',
+    [string]$RuntimeDirectory = '',
     [string]$Pix2TextVersion = '1.1.7',
     [string]$PyPiIndexUrl = '',
     [string]$GitHubMirrorUrl = '',
@@ -151,6 +153,16 @@ function Get-PythonVersion {
     return $null
 }
 
+function Get-ManagedPython311 {
+    param([string]$PythonDirectory)
+    if (-not (Test-Path -LiteralPath $PythonDirectory)) { return $null }
+    foreach ($directory in Get-ChildItem -LiteralPath $PythonDirectory -Directory -Filter 'cpython-3.11.*-windows-x86_64-none') {
+        $pythonExecutable = Join-Path $directory.FullName 'python.exe'
+        if ((Get-PythonVersion $pythonExecutable) -eq '3.11') { return $pythonExecutable }
+    }
+    return $null
+}
+
 function Test-Pix2Text {
     param([string]$PythonExecutable, [string]$Pix2TextExecutable)
     if (-not (Test-Path -LiteralPath $PythonExecutable -PathType Leaf)) { return $false }
@@ -256,12 +268,15 @@ try {
     New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
     $script:LogPath = Join-Path $logDirectory ('Pix2Text-install-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.log')
     Write-Step "安装目录：$InstallDirectory"
-    Write-Step '重复运行会复用下载缓存；无需管理员权限（安装目录须可写）。'
+    Write-Step '重复运行会复用下载缓存；运行环境与缓存位于用户目录，无需管理员权限。'
 
     $toolsDirectory = Join-Path $env:LOCALAPPDATA 'Siua\Tools'
     $localUvDirectory = Join-Path $toolsDirectory 'uv'
     $pythonDirectory = Join-Path $toolsDirectory 'python'
-    $runtimeDirectory = Join-Path $InstallDirectory 'Pix2TextRuntime'
+    if ([string]::IsNullOrWhiteSpace($RuntimeDirectory)) {
+        $RuntimeDirectory = Join-Path $toolsDirectory 'Pix2TextRuntime'
+    }
+    $runtimeDirectory = [IO.Path]::GetFullPath($RuntimeDirectory)
     $pythonExecutable = Join-Path $runtimeDirectory 'Scripts\python.exe'
     $pix2TextExecutable = Join-Path $runtimeDirectory 'Scripts\p2t.exe'
 
@@ -284,7 +299,8 @@ try {
         if ([string]::IsNullOrWhiteSpace($uvExecutable)) {
             throw '未检测到 uv 工具，请先安装 uv 后再安装 Python 3.11。'
         }
-        Set-InstallerEnvironment 'UV_CACHE_DIR' (Join-Path $InstallDirectory '.uv-cache')
+        # 缓存必须放在用户可写目录：安装目录通常是 Program Files，普通权限无法创建锁文件。
+        Set-InstallerEnvironment 'UV_CACHE_DIR' (Join-Path $toolsDirectory '.uv-cache')
         Set-InstallerEnvironment 'UV_PYTHON_INSTALL_DIR' $pythonDirectory
         Set-InstallerEnvironment 'UV_MANAGED_PYTHON' '1'
         Set-InstallerEnvironment 'UV_HTTP_TIMEOUT' ([string]$HttpTimeout)
@@ -304,25 +320,29 @@ try {
                 throw "现有 Pix2TextRuntime 不是可运行的 Python 3.11 环境。请退出 Siua，将该目录改名备份后重试：$runtimeDirectory"
             }
             if ($currentVersion -ne '3.11') {
-                $pythonReady = $false
+                $pythonReady = $null -ne (Get-ManagedPython311 $pythonDirectory)
                 $pythonMirrors = @('https://mirrors.ustc.edu.cn/github-release/astral-sh/python-build-standalone/', 'https://github.com/astral-sh/python-build-standalone/releases/download/')
                 if (-not [string]::IsNullOrWhiteSpace($GitHubMirrorUrl)) {
                     $customMirrorBase = $GitHubMirrorUrl.Trim().TrimEnd('/')
                     $pythonMirrors = @("$customMirrorBase/https://github.com/astral-sh/python-build-standalone/releases/download/") + $pythonMirrors
                 }
-                foreach ($mirror in $pythonMirrors) {
-                    try {
-                        Set-InstallerEnvironment 'UV_PYTHON_INSTALL_MIRROR' $mirror
-                        Invoke-WithRetry "下载 Python 3.11：$mirror" {
-                            Invoke-NativeCommand $uvExecutable @('python', 'install', '3.11')
+                if (-not $pythonReady) {
+                    foreach ($mirror in $pythonMirrors) {
+                        try {
+                            Set-InstallerEnvironment 'UV_PYTHON_INSTALL_MIRROR' $mirror
+                            Invoke-WithRetry "下载 Python 3.11：$mirror" {
+                                Invoke-NativeCommand $uvExecutable @('python', 'install', '3.11')
+                            }
+                            $pythonReady = $true
+                            break
                         }
-                        $pythonReady = $true
-                        break
+                        catch { Write-Step 'Python 下载未成功，尝试下一来源。' }
                     }
-                    catch { Write-Step 'Python 下载未成功，尝试下一来源。' }
                 }
                 if (-not $pythonReady) { throw 'Python 3.11 下载失败，请检查安装日志后重试。' }
-                Invoke-NativeCommand $uvExecutable @('venv', $runtimeDirectory, '--python', '3.11')
+                $pythonForVenv = Get-ManagedPython311 $pythonDirectory
+                if ([string]::IsNullOrWhiteSpace($pythonForVenv)) { $pythonForVenv = '3.11' }
+                Invoke-NativeCommand $uvExecutable @('venv', $runtimeDirectory, '--python', $pythonForVenv)
             }
             if ((Get-PythonVersion $pythonExecutable) -ne '3.11') { throw 'Python 3.11 环境验证失败。' }
         }
@@ -367,7 +387,8 @@ try {
             Write-Step '已安装 Pix2Text，且服务依赖验证通过。无需重复下载；如需更新请使用 -Upgrade。'
         }
         else {
-            Set-InstallerEnvironment 'UV_CACHE_DIR' (Join-Path $InstallDirectory '.uv-cache')
+            # 缓存必须放在用户可写目录：安装目录通常是 Program Files，普通权限无法创建锁文件。
+            Set-InstallerEnvironment 'UV_CACHE_DIR' (Join-Path $toolsDirectory '.uv-cache')
             Set-InstallerEnvironment 'UV_PYTHON_INSTALL_DIR' $pythonDirectory
             Set-InstallerEnvironment 'UV_MANAGED_PYTHON' '1'
             Set-InstallerEnvironment 'UV_HTTP_TIMEOUT' ([string]$HttpTimeout)
@@ -391,25 +412,29 @@ try {
                 if (Test-Path -LiteralPath $runtimeDirectory) {
                     throw "现有 Pix2TextRuntime 不是可运行的 Python 3.11 环境。请退出 Siua，将该目录改名备份后重试：$runtimeDirectory"
                 }
-                $pythonReady = $false
+                    $pythonReady = $null -ne (Get-ManagedPython311 $pythonDirectory)
                 $pythonMirrors = @('https://mirrors.ustc.edu.cn/github-release/astral-sh/python-build-standalone/', 'https://github.com/astral-sh/python-build-standalone/releases/download/')
                 if (-not [string]::IsNullOrWhiteSpace($GitHubMirrorUrl)) {
                     $customMirrorBase = $GitHubMirrorUrl.Trim().TrimEnd('/')
                     $pythonMirrors = @("$customMirrorBase/https://github.com/astral-sh/python-build-standalone/releases/download/") + $pythonMirrors
                 }
-                foreach ($mirror in $pythonMirrors) {
-                    try {
-                        Set-InstallerEnvironment 'UV_PYTHON_INSTALL_MIRROR' $mirror
-                        Invoke-WithRetry "下载 Python 3.11：$mirror" {
-                            Invoke-NativeCommand $uvExecutable @('python', 'install', '3.11')
+                    if (-not $pythonReady) {
+                        foreach ($mirror in $pythonMirrors) {
+                            try {
+                                Set-InstallerEnvironment 'UV_PYTHON_INSTALL_MIRROR' $mirror
+                                Invoke-WithRetry "下载 Python 3.11：$mirror" {
+                                    Invoke-NativeCommand $uvExecutable @('python', 'install', '3.11')
+                                }
+                                $pythonReady = $true
+                                break
                         }
-                        $pythonReady = $true
-                        break
+                            catch { Write-Step 'Python 下载未成功，尝试下一来源。' }
                     }
-                    catch { Write-Step 'Python 下载未成功，尝试下一来源。' }
                 }
                 if (-not $pythonReady) { throw 'Python 3.11 下载失败，请检查安装日志后重试。' }
-                Invoke-NativeCommand $uvExecutable @('venv', $runtimeDirectory, '--python', '3.11')
+                $pythonForVenv = Get-ManagedPython311 $pythonDirectory
+                if ([string]::IsNullOrWhiteSpace($pythonForVenv)) { $pythonForVenv = '3.11' }
+                Invoke-NativeCommand $uvExecutable @('venv', $runtimeDirectory, '--python', $pythonForVenv)
             }
             if ((Get-PythonVersion $pythonExecutable) -ne '3.11') { throw 'Python 3.11 环境验证失败。' }
 

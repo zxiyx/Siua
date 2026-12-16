@@ -61,7 +61,9 @@ public sealed class Pix2TextService : IDisposable
     private readonly TimeSpan _startupTimeout;
     private readonly string _installRoot;
     private readonly string _localToolsRoot;
+    private readonly string _runtimeRoot;
     private bool _disposed;
+    private DateTime _lastHealthProbeUtc;
 
     private const string ServerBootstrap = """
         import contextlib, json, os, sys
@@ -220,6 +222,10 @@ public sealed class Pix2TextService : IDisposable
         start_server(config, 'output-md-root', host=sys.argv[1], port=int(sys.argv[2]), reload=False)
         """;
 
+    // 1x1 透明 PNG，只用来验证识别链路真实可用（200 响应），不做文字断言。
+    private static readonly byte[] HealthProbePng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=");
+
     public bool IsReady { get; private set; }
     public string? ErrorMessage { get; private set; }
     public event Action<Pix2TextProgress>? ProgressChanged;
@@ -231,7 +237,8 @@ public sealed class Pix2TextService : IDisposable
     }
 
     internal Pix2TextService(GlobalSettings settings, ILogService logService,
-        Func<ProcessStartInfo, Process> processFactory, TimeSpan startupTimeout, string? installRoot = null, string? localToolsRoot = null)
+        Func<ProcessStartInfo, Process> processFactory, TimeSpan startupTimeout, string? installRoot = null, string? localToolsRoot = null,
+        string? runtimeRoot = null)
     {
         _settings = settings;
         _logService = logService;
@@ -241,6 +248,7 @@ public sealed class Pix2TextService : IDisposable
         _localToolsRoot = localToolsRoot ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Siua", "Tools");
+        _runtimeRoot = runtimeRoot ?? _localToolsRoot;
         _httpClient = new HttpClient
         {
             Timeout = TimeSpan.FromMinutes(2)
@@ -277,8 +285,7 @@ public sealed class Pix2TextService : IDisposable
         try
         {
             cancellationToken = operation.Token;
-            var installRoot = GetInstallRoot();
-            string runtimePython = Path.Combine(installRoot, "Pix2TextRuntime", "Scripts", "python.exe");
+            string runtimePython = Path.Combine(RuntimeScriptsDirectory, "python.exe");
 
             if (component == Pix2TextInstallComponent.Uv)
             {
@@ -372,6 +379,7 @@ public sealed class Pix2TextService : IDisposable
             // 安装与启动共用锁，升级或修改运行环境前停止本软件拥有的服务进程。
             if (component != Pix2TextInstallComponent.Uv)
                 StopManagedProcess();
+            var installRoot = GetInstallRoot();
             Directory.CreateDirectory(installRoot);
             var scriptPath = Path.Combine(Path.GetTempPath(), $"Siua-Pix2Text-{Guid.NewGuid():N}.ps1");
             try
@@ -402,7 +410,7 @@ public sealed class Pix2TextService : IDisposable
                     StandardErrorEncoding = Encoding.UTF8
                 };
                 foreach (var argument in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                    scriptPath, "-InstallDirectory", installRoot, "-NoPause" })
+                    scriptPath, "-InstallDirectory", installRoot, "-RuntimeDirectory", RuntimeDirectory, "-NoPause" })
                     info.ArgumentList.Add(argument);
                 if (component != Pix2TextInstallComponent.All)
                 {
@@ -470,7 +478,7 @@ public sealed class Pix2TextService : IDisposable
                 }
 
                 ReportProgress("正在验证 Pix2Text 服务依赖…", 92, false);
-                var executable = Path.Combine(installRoot, "Pix2TextRuntime", "Scripts", "p2t.exe");
+                var executable = Path.Combine(RuntimeScriptsDirectory, "p2t.exe");
                 if (!File.Exists(executable) || !await HasServeDependenciesAsync(executable, cancellationToken).ConfigureAwait(false))
                     return InstallationFailed("安装后服务依赖验证失败，请检查日志");
                 await SaveExecutablePathAsync(executable).ConfigureAwait(false);
@@ -522,11 +530,23 @@ public sealed class Pix2TextService : IDisposable
             // 每次核实接口，不让上一次的 IsReady 掩盖已退出的进程或失效端口。
             if (await IsServiceReadyAsync(serviceUri, cancellationToken).ConfigureAwait(false))
             {
-                _process?.MarkReady();
-                IsReady = true;
-                ErrorMessage = null;
-                NotifyStateChanged();
-                return true;
+                // 服务进程仍在且此前已就绪时，定期做一次真实识别探测，避免仅凭接口存活误判。
+                if (_process is { WasReady: true } &&
+                    DateTime.UtcNow - _lastHealthProbeUtc > TimeSpan.FromMinutes(5) &&
+                    !await IsRecognitionHealthyAsync(serviceUri, cancellationToken).ConfigureAwait(false))
+                {
+                    LogError("Pix2Text 接口可达但识别探测失败，正在重启服务进程...");
+                    StopManagedProcess();
+                    _lastHealthProbeUtc = default;
+                }
+                else
+                {
+                    _process?.MarkReady();
+                    IsReady = true;
+                    ErrorMessage = null;
+                    NotifyStateChanged();
+                    return true;
+                }
             }
             IsReady = false;
             NotifyStateChanged();
@@ -787,6 +807,11 @@ public sealed class Pix2TextService : IDisposable
                 // 错误响应也可能回显题目或识别结果，不将响应正文写入日志。
                 ErrorMessage = $"HTTP {(int)response.StatusCode}";
                 LogError($"Pix2Text 识别失败：{ErrorMessage}");
+                
+                // 识别能力失效时仅看 GET / 无法发现，停掉进程让下次自动拉起干净实例。
+                IsReady = false;
+                StopManagedProcess();
+                StopForeignPix2TextService();
                 return null;
             }
 
@@ -856,7 +881,7 @@ public sealed class Pix2TextService : IDisposable
         {
             Path.IsPathRooted(configured) ? configured : Path.Combine(AppContext.BaseDirectory, configured),
             Path.Combine(Directory.GetCurrentDirectory(), configured),
-            Path.Combine(GetInstallRoot(), "Pix2TextRuntime", "Scripts", "p2t.exe"),
+            Path.Combine(RuntimeScriptsDirectory, "p2t.exe"),
             Path.Combine(desktopDirectory, "Pix2TextRuntime", "Scripts", "p2t.exe"),
             Path.Combine(Directory.GetCurrentDirectory(), "tools", "pix2text", ".venv", "Scripts", "p2t.exe")
         };
@@ -864,6 +889,11 @@ public sealed class Pix2TextService : IDisposable
     }
 
     private string GetInstallRoot() => _installRoot;
+
+    /// <summary>运行环境根目录：始终位于用户可写目录，避免 Program Files 权限导致安装失败。</summary>
+    private string RuntimeRoot => _runtimeRoot;
+    private string RuntimeDirectory => Path.Combine(RuntimeRoot, "Pix2TextRuntime");
+    private string RuntimeScriptsDirectory => Path.Combine(RuntimeDirectory, "Scripts");
 
     private async Task SaveExecutablePathAsync(string executablePath)
     {
@@ -940,7 +970,7 @@ public sealed class Pix2TextService : IDisposable
 
     public async Task<Pix2TextEnvironmentSnapshot> InspectEnvironmentAsync(CancellationToken cancellationToken = default)
     {
-        string runtimeDirectory = Path.Combine(GetInstallRoot(), "Pix2TextRuntime");
+        string runtimeDirectory = RuntimeDirectory;
         string? executable = ResolveExecutablePath();
         string? venvRoot = executable is not null
             ? Path.GetDirectoryName(Path.GetDirectoryName(executable))
@@ -991,7 +1021,7 @@ public sealed class Pix2TextService : IDisposable
         {
             StopManagedProcess();
             IsReady = false;
-            string runtimeDirectory = Path.Combine(GetInstallRoot(), "Pix2TextRuntime");
+            string runtimeDirectory = RuntimeDirectory;
             if (Directory.Exists(runtimeDirectory))
                 Directory.Delete(runtimeDirectory, recursive: true);
 
@@ -1060,7 +1090,7 @@ public sealed class Pix2TextService : IDisposable
         await _startLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            string cacheDir = Path.Combine(GetInstallRoot(), ".uv-cache");
+            string cacheDir = Path.Combine(RuntimeRoot, ".uv-cache");
             if (Directory.Exists(cacheDir))
                 Directory.Delete(cacheDir, recursive: true);
 
@@ -1089,7 +1119,7 @@ public sealed class Pix2TextService : IDisposable
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            string runtimeExecutable = Path.Combine(GetInstallRoot(), "Pix2TextRuntime", "Scripts", "p2t.exe");
+            string runtimeExecutable = Path.Combine(RuntimeScriptsDirectory, "p2t.exe");
             string? resolved = File.Exists(runtimeExecutable) ? runtimeExecutable : ResolveExecutablePath();
             if (resolved is not null && File.Exists(resolved))
             {
@@ -1268,6 +1298,33 @@ public sealed class Pix2TextService : IDisposable
         }
     }
 
+    private async Task<bool> IsRecognitionHealthyAsync(Uri serviceUri, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var form = new MultipartFormDataContent();
+            form.Add(new StringContent("text_formula"), "file_type");
+            form.Add(new StringContent("768"), "resized_shape");
+            form.Add(new StringContent(" $,$ "), "embed_sep");
+            form.Add(new StringContent("$$\n,\n$$"), "isolated_sep");
+            using var image = new ByteArrayContent(HealthProbePng);
+            image.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            form.Add(image, "image", "probe.png");
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(20));
+            using var response = await _httpClient.PostAsync(
+                new Uri(serviceUri, "pix2text"), form, timeout.Token);
+            _lastHealthProbeUtc = DateTime.UtcNow;
+            return response.IsSuccessStatusCode;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch
+        {
+            return false;
+        }
+    }
+
     private static string? ExtractText(string json)
     {
         using var document = JsonDocument.Parse(json);
@@ -1367,6 +1424,56 @@ public sealed class Pix2TextService : IDisposable
             // 停止失败时保留归属，下一次停止仍可处理；绝不去杀占用同一端口的其他进程。
             Interlocked.CompareExchange(ref _process, session, null);
             throw;
+        }
+    }
+
+
+    // 复用外部遗留服务识别失败时，清理占用端口的 Siua Pix2Text 进程，避免一直复用坏实例。
+    private void StopForeignPix2TextService()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            var info = new ProcessStartInfo("netstat", "-ano")
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var netstat = Process.Start(info);
+            if (netstat is null) return;
+            var output = netstat.StandardOutput.ReadToEnd();
+            netstat.WaitForExit();
+            foreach (var line in output.Split('\n'))
+            {
+                var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 5 || parts[0] != "TCP" ||
+                    parts[1] != $"127.0.0.1:{_settings.Pix2TextPort}")
+                    continue;
+                if (!int.TryParse(parts[^1], out var pid) || pid <= 0) continue;
+                KillSiuaPythonProcess(pid);
+            }
+        }
+        catch
+        {
+            // 清理失败时保留原错误，不阻断后续重启。
+        }
+    }
+
+    private static void KillSiuaPythonProcess(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            if (!process.ProcessName.Equals("python", StringComparison.OrdinalIgnoreCase)) return;
+            var path = process.MainModule?.FileName ?? string.Empty;
+            var install = Path.GetFullPath(AppContext.BaseDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (!path.StartsWith(install, StringComparison.OrdinalIgnoreCase)) return;
+            process.Kill(entireProcessTree: true);
+        }
+        catch
+        {
+            // 进程可能已退出或无权访问，忽略。
         }
     }
 
