@@ -5,6 +5,7 @@
              xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
              x:Class="Siua.Views.Pages.AdvancedSettingsView"
              x:DataType="vm:AdvancedSettingsViewModel">
+  <Grid>
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="32,4,32,28" Spacing="16">
       <!-- Page Header -->
@@ -275,4 +276,20 @@
       </Border>
     </StackPanel>
   </ScrollViewer>
+    <Grid IsVisible="{Binding IsClearVirtualEnvConfirmOpen}" Background="#59000000">
+      <Border Classes="tui-dialog" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16">
+        <StackPanel Spacing="16" MaxWidth="420">
+          <TextBlock Text="清空 Pix2Text 虚拟环境" FontSize="17" FontWeight="SemiBold"/>
+          <TextBlock Text="确定要删除 Pix2Text 运行环境吗？删除后需要重新下载 Python 3.11 和推理依赖，取消不会修改任何文件。"
+                     TextWrapping="Wrap"
+                     LineHeight="20"
+                     Foreground="{DynamicResource TuiMuted}"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+            <Button Classes="tui-btn outline" Content="取消" Command="{Binding CancelClearVirtualEnvCommand}" IsCancel="True" Padding="18,8"/>
+            <Button Classes="tui-btn danger" Content="确认删除" Command="{Binding ConfirmClearVirtualEnvCommand}" Padding="18,8"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
 </UserControl>
