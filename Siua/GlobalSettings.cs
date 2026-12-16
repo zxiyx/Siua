@@ -55,7 +55,7 @@ public partial class GlobalSettings : ObservableObject, IDisposable
     [ObservableProperty] private int _popupTimeout = 1500;
     [ObservableProperty] private double _videoPlayRate = 1.0;
     [ObservableProperty] private bool _regionScreenshot;
-    [ObservableProperty] private bool _autoTest;
+    [ObservableProperty] private bool _autoTest = true;
     [ObservableProperty] private bool _randomTest;
     [ObservableProperty] private bool _enableListeningTranscription;
     [ObservableProperty] private string _audioRecognitionProvider = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621)

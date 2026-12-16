@@ -1,7 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Playwright;
@@ -11,11 +14,17 @@ namespace Siua.Core.Xxt;
 /// <summary>封装学习通章节测试的题目加载与提交操作。</summary>
 public sealed class XxtChapterTest
 {
+    // 阅读理解组题（题型 15）外层容器会包含多道子题的 .TiMu；只处理叶子题目。
+    internal const string LeafQuestionSelector = "div.TiMu:not(:has(div.TiMu))";
+    private const string FlattenedQuestionSelector =
+        "div.TiMu:not([data='15']):not([data='20']), " +
+        "div.TiMu[data='15'] .readCompreHensionItem, " +
+        "div.TiMu[data='20'] .B-answer-ct";
     private readonly ILocator _container;
     private readonly List<XxtQuestion> _questions = [];
-    private ILocator? _testPanel;
     private IFrame? _testFrame;
     private string[] _questionKeys = [];
+    private string _questionSelector = LeafQuestionSelector;
 
     public XxtChapterTest(ILocator container)
     {
@@ -26,32 +35,102 @@ public sealed class XxtChapterTest
     public bool IsCompleted { get; private set; }
     public string SubmissionStatus { get; private set; } = string.Empty;
     public bool HasQuestion => _questions.Count > 0;
+    // 跳过已完成测验时写入日志，便于与课程页任务点状态核对。
+    public string SourceUrl { get; private set; } = string.Empty;
+
+    /// <summary>查找试卷内所有可播放的音频目标，供实时字幕方案逐条播放识别。</summary>
+    public async Task<IReadOnlyList<XxtAudioTarget>> DiscoverSharedAudiosAsync(
+        CancellationToken cancellationToken = default)
+    {
+        if (_testFrame is null) return [];
+        return await XxtAudioPlayer.DiscoverTargetsAsync(
+            _testFrame.Locator("body"), cancellationToken, "div.TiMu.newTiMu");
+    }
+
+    public async Task<IReadOnlyList<string>> GetAudioSourcesAsync(CancellationToken cancellationToken = default)
+    {
+        if (_testFrame is null) return [];
+        cancellationToken.ThrowIfCancellationRequested();
+        var sources = new List<string>(await _testFrame.EvaluateAsync<string[]>("""
+            () => [...document.querySelectorAll('audio')].flatMap(audio => {
+                const sources = [];
+                if (audio.currentSrc || audio.src) sources.push(audio.currentSrc || audio.src);
+                for (const source of audio.querySelectorAll('source[src]')) sources.push(source.src);
+                return sources;
+            }).filter((url, index, all) => url && all.indexOf(url) === index)
+            """));
+
+        // 课文音频在 audioplay 子 iframe 内，直接查测试页的 audio 会漏掉。
+        var audioFrames = _testFrame.Locator(
+            "iframe.ans-insertaudio-module, iframe[src*='audioplay'], iframe[src*='audio']");
+        var count = await audioFrames.CountAsync();
+        for (var index = 0; index < count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var iframe = audioFrames.Nth(index);
+            var handle = await iframe.ElementHandleAsync();
+            IFrame? frame;
+            try { frame = handle is null ? null : await handle.ContentFrameAsync(); }
+            finally { if (handle is not null) await handle.DisposeAsync(); }
+            if (frame is null)
+                continue;
+            try
+            {
+                await XxtPageResolver.WaitForFrameContentAsync(frame, iframe);
+                var nested = await frame.EvaluateAsync<string[]>("""
+                    () => [...document.querySelectorAll('audio')].flatMap(audio => {
+                        const sources = [];
+                        if (audio.currentSrc || audio.src) sources.push(audio.currentSrc || audio.src);
+                        for (const source of audio.querySelectorAll('source[src]')) sources.push(source.src);
+                        return sources;
+                    }).filter((url, index, all) => url && all.indexOf(url) === index)
+                    """);
+                sources.AddRange(nested);
+            }
+            catch (Exception exception) when (exception is PlaywrightException or TimeoutException)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+        }
+
+        return sources.Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    public async Task<string> GetReadableQuestionTextAsync(CancellationToken cancellationToken = default)
+    {
+        if (_testFrame is null) throw new PlaywrightException("章节测试尚未加载，无法读取题目。");
+        cancellationToken.ThrowIfCancellationRequested();
+        var region = _testFrame.Locator("div#ZyBoom");
+        if (await region.CountAsync() != 1 ||
+            await region.Locator(_questionSelector).CountAsync() != _questions.Count)
+            region = _testFrame.Locator("div#ZyBottom");
+        var text = await region.InnerTextAsync();
+        return string.Join('\n', text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
+    }
 
     public async Task<byte[]> CaptureRegionAsync(CancellationToken cancellationToken = default)
     {
-        if (_testFrame is null || _testPanel is null)
+        if (_testFrame is null)
             throw new PlaywrightException("章节测试尚未加载，无法截图。");
         var region = _testFrame.Locator("div#ZyBoom");
         // 新页面的 ZyBoom 包含完整试卷；旧版页面仍使用 ZyBottom。
         if (await region.CountAsync() != 1 ||
-            await region.Locator("div.TiMu.newTiMu").CountAsync() != _questions.Count)
-            region = _testPanel.Locator("form #ZyBottom");
+            await region.Locator(_questionSelector).CountAsync() != _questions.Count)
+            region = _testFrame.Locator("div#ZyBottom");
         return await ChapterRegionCapture.CaptureAsync(_testFrame, region, cancellationToken);
     }
 
     public async Task SubmitAnswerAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_testPanel is null)
+        if (_testFrame is null)
         {
             throw new PlaywrightException("学习通章节测试尚未加载，无法提交。");
         }
-        var submitContainer = _testPanel.Locator("div.ZY_sub.clearfix");
-        if (await submitContainer.CountAsync() == 0 || !await submitContainer.IsVisibleAsync())
-        {
-            throw new PlaywrightException("学习通章节测试没有找到可见的提交区域。");
-        }
-        var submitButton = submitContainer.Locator("a.btnSubmit").First;
+        var submitContainer = _testFrame.Locator("div.ZY_sub.clearfix");
+        ILocator submitButton = submitContainer.Locator("a.btnSubmit").First;
+        if (await submitButton.CountAsync() == 0 || !await submitButton.IsVisibleAsync())
+            submitButton = _testFrame.Locator("a.Btn_blue_1[onclick*=btnBlueSubmit]").First;
         if (await submitButton.CountAsync() == 0 || !await submitButton.IsVisibleAsync())
         {
             throw new PlaywrightException("学习通章节测试没有找到可见的提交按钮。");
@@ -59,13 +138,23 @@ public sealed class XxtChapterTest
         await submitButton.ClickAsync();
     }
 
-    public async Task<IReadOnlyList<XxtAudioTarget>> DiscoverSharedAudiosAsync(CancellationToken cancellationToken = default)
+    public async Task<bool> ConfirmSubmissionAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_testPanel is null)
-            return [];
-
-        return await XxtAudioPlayer.DiscoverTargetsAsync(_testPanel, cancellationToken, "div.TiMu.newTiMu");
+        if (_testFrame is null) return false;
+        var confirm = _testFrame.Locator("div.con03 a.bluebtn[onclick*=submitCheckTimes]").First;
+        if (await confirm.CountAsync() == 0) return false;
+        try
+        {
+            await confirm.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 3_000 });
+        }
+        catch (TimeoutException)
+        {
+            // 新模板确认弹窗渲染在主页面，测试 iframe 内只剩隐藏模板，交给页面级兜底。
+            return false;
+        }
+        await confirm.ClickAsync();
+        return true;
     }
 
     public async Task LoadQuestionsAsync(CancellationToken cancellationToken = default)
@@ -75,43 +164,175 @@ public sealed class XxtChapterTest
         var frame = await GetRequiredContentFrameAsync(
             _container.Locator("iframe").First,
             cancellationToken);
-        var innerFrame = await GetRequiredTestContentFrameAsync(frame, cancellationToken);
+        var innerFrame = await GetRequiredContentFrameAsync(
+            frame.Locator("iframe").First,
+            cancellationToken);
         _testFrame = innerFrame;
+        SourceUrl = innerFrame.Url;
 
         SubmissionStatus = await ReadSubmissionStatusAsync(innerFrame);
         IsCompleted = SubmissionStatus.Length > 0;
-        _testPanel = innerFrame.Locator("div.radiusBG > div.CeYan");
         if (IsCompleted)
         {
             return;
         }
 
-        var questionsContainer = _testPanel.Locator("form #ZyBottom");
-        await questionsContainer.Locator("div.TiMu.newTiMu").First.WaitForAsync();
-        var questionLocators = questionsContainer.Locator("div.TiMu.newTiMu");
+        // 题目容器不依赖 radiusBG/CeYan/form 包装（实测旧样式页面不满足该假设），
+        // 直接在测试 iframe 内定位题目。
+        var questionLocators = _testFrame.Locator(LeafQuestionSelector);
+        if (await questionLocators.CountAsync() == 0)
+        {
+            // 兼容没有嵌套子题的旧页面。
+            _questionSelector = "div.TiMu";
+            questionLocators = _testFrame.Locator(_questionSelector);
+        }
+        try
+        {
+            await questionLocators.First.WaitForAsync(new() { Timeout = 120_000 });
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException("章节测试题目未在限定时间内出现。诊断信息：" +
+                await DumpDiagnosticsAsync(innerFrame));
+        }
         _questionKeys = await ReadQuestionKeysAsync(questionLocators);
         var count = await questionLocators.CountAsync();
         for (var index = 0; index < count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            _questions.Add(new XxtQuestion(questionLocators.Nth(index)));
+            var question = questionLocators.Nth(index);
+            var type = await question.GetAttributeAsync("data");
+            if (type == "15")
+            {
+                await AddReadingComprehensionQuestionsAsync(question, cancellationToken);
+            }
+            else if (type == "20")
+            {
+                await AddSharedOptionQuestionsAsync(question, cancellationToken);
+            }
+            else
+            {
+                _questions.Add(new XxtQuestion(question));
+            }
+        }
+
+        // 组题会展开成多个 XxtQuestion；校验和整卷模式必须使用同一层级的定位器。
+        var flattened = _testFrame.Locator(FlattenedQuestionSelector);
+        var flattenedCount = await flattened.CountAsync();
+        if (flattenedCount == _questions.Count)
+        {
+            _questionSelector = FlattenedQuestionSelector;
+            _questionKeys = await ReadQuestionKeysAsync(flattened);
+        }
+        else if (count != _questions.Count)
+        {
+            throw new PlaywrightException(
+                $"章节测试题目层级与解析结果不一致：顶层 {count}，展开后 {_questions.Count}，定位到 {flattenedCount}。");
+        }
+    }
+
+    private async Task AddReadingComprehensionQuestionsAsync(
+        ILocator group,
+        CancellationToken cancellationToken)
+    {
+        var items = group.Locator(".readCompreHensionItem");
+        var count = await items.CountAsync();
+        if (count == 0)
+            throw new PlaywrightException("阅读理解组题没有识别到子题，停止答题。");
+
+        for (var index = 0; index < count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var item = items.Nth(index);
+            var typeInput = item.Locator("input[name='readCompreHension-childType']").First;
+            var type = await typeInput.CountAsync() > 0
+                ? await typeInput.GetAttributeAsync("value") ?? "0"
+                : "0";
+            var indexText = await item.Locator("i.index").First.InnerTextAsync();
+            var numberMatch = Regex.Match(indexText, @"\((\d+)\)");
+            var number = numberMatch.Success ? numberMatch.Groups[1].Value : (index + 1).ToString();
+            var title = (await item.Locator("div.clear").First.InnerTextAsync()).Trim();
+            _questions.Add(new XxtQuestion(item, title, number, type));
+        }
+    }
+
+    private async Task AddSharedOptionQuestionsAsync(
+        ILocator group,
+        CancellationToken cancellationToken)
+    {
+        var items = group.Locator(".B-answer-ct");
+        var count = await items.CountAsync();
+        if (count == 0)
+            throw new PlaywrightException("共用选项组题没有识别到子题，停止答题。");
+
+        var sharedOptions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var sharedItems = group.Locator(".mark_letter li");
+        var sharedCount = await sharedItems.CountAsync();
+        for (var index = 0; index < sharedCount; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var text = (await sharedItems.Nth(index).InnerTextAsync()).Trim();
+            var match = Regex.Match(text, @"^([A-H])(?:[.．、]|\s)\s*(.+)$");
+            if (match.Success)
+                sharedOptions[match.Groups[1].Value] = match.Groups[2].Value.Trim();
+        }
+
+        for (var index = 0; index < count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var item = items.Nth(index);
+            var title = (await item.Locator(".B-tit").First.InnerTextAsync()).Trim();
+            var numberMatch = Regex.Match(title, @"\((\d+)\)");
+            var number = numberMatch.Success ? numberMatch.Groups[1].Value : (index + 1).ToString();
+            _questions.Add(new XxtQuestion(item, title, number, "0", sharedOptions, labelOnly: true));
         }
     }
 
     private static Task<string[]> ReadQuestionKeysAsync(ILocator questions) => questions.EvaluateAllAsync<string[]>("""
-        nodes => nodes.map(node => JSON.stringify([
-            node.id, node.getAttribute('data'),
-            node.querySelector('.Zy_TItle')?.textContent,
-            [...node.querySelectorAll('input[type=hidden][name^=type], input[type=hidden][name^=questionId]')]
-                .map(input => [input.name, input.value])
-        ]))
+        nodes => nodes.map(node => {
+            const normalize = value => (value || '').replace(/\s+/g, ' ').trim();
+            const childId = node.querySelector('input[name="readCompreHension-childId"]')?.value || '';
+            const childType = node.querySelector('input[name="readCompreHension-childType"]')?.value || '';
+            const title = node.querySelector('.Zy_TItle')?.innerText ||
+                node.querySelector('.B-tit')?.innerText || node.innerText || '';
+            return JSON.stringify([
+                node.id, node.getAttribute('data'), normalize(node.className),
+                childId, childType, normalize(title).slice(0, 200)
+            ]);
+        })
         """);
+
+    private static async Task<string> DumpDiagnosticsAsync(IFrame frame)
+    {
+        try
+        {
+            var url = frame.Url;
+            var body = await frame.EvaluateAsync<string>("""
+                () => {
+                const q = s => document.querySelectorAll(s).length;
+                return JSON.stringify({
+                  ready: document.readyState,
+                  text: document.body ? document.body.innerText.slice(0, 400).replace(/\n/g, '|') : 'NO_BODY',
+                  timu: q('.TiMu'), zyBottom: q('#ZyBottom'), ceYan: q('.CeYan'), radiusBG: q('.radiusBG'),
+                  buttons: [...document.querySelectorAll('a,button')].map(b => (b.textContent || '').trim()).filter(t => t && t.length < 20).slice(0, 15),
+                  iframes: [...document.querySelectorAll('iframe')].map(f => f.src.slice(0, 100)),
+                  html: document.body ? document.body.innerHTML.slice(0, 1500) : ''
+                });
+                }
+                """);
+            return $"frameUrl={url}; {body}";
+        }
+        catch (Exception exception)
+        {
+            return "诊断转储失败：" + exception.Message;
+        }
+    }
 
     public async Task VerifyQuestionListAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_testPanel is null) throw new PlaywrightException("章节测试尚未加载。");
-        var keys = await ReadQuestionKeysAsync(_testPanel.Locator("form #ZyBottom div.TiMu.newTiMu"));
+        if (_testFrame is null) throw new PlaywrightException("章节测试尚未加载。");
+        var keys = await ReadQuestionKeysAsync(_testFrame.Locator(_questionSelector));
         if (!System.Linq.Enumerable.SequenceEqual(keys, _questionKeys))
             throw new PlaywrightException("章节测试题目数量、顺序或内容发生变化，已停止提交以避免漏题。");
     }
@@ -119,78 +340,18 @@ public sealed class XxtChapterTest
     public static async Task<bool> IsBelowPassingScoreAsync(IPage page)
     {
         var message = page.Locator("#workpop:visible #popcontent");
-        if (await message.CountAsync() == 0) return false;
-        var text = (await message.First.InnerTextAsync()).Replace(" ", "").Trim().TrimEnd('。', '！', '!');
-        // 学习通按课程设置分别使用 tasktips1 / tasktips2 / backdohereV2 三种文案。
-        return text is "未达到及格线，请重做" or "很遗憾，未达到及格线，请重做" or "未达到通过标准，请重做";
+        return await message.CountAsync() > 0 &&
+            (await message.InnerTextAsync()).Replace(" ", "").Trim().TrimEnd('。', '！', '!') == "未达到及格线，请重做";
     }
 
     public async Task ConfirmRetryAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var page = _container.Page;
-        if (!await IsBelowPassingScoreAsync(page))
+        if (!await IsBelowPassingScoreAsync(_container.Page))
             throw new PlaywrightException("未达及格线提示已变化，已停止重做。");
-
-        // 点“确定”后平台会把测试 iframe 跳到重做页（backUrl）。先给旧文档打标记并监听导航，
-        // 确认新文档加载完成后再重新读题，避免在旧页面上答题或中途被刷新打断。
-        var watched = new List<IFrame>();
-        if (_testFrame is { IsDetached: false } inner)
-        {
-            watched.Add(inner);
-            if (inner.ParentFrame is { } outer && outer != page.MainFrame) watched.Add(outer);
-            try { await inner.EvaluateAsync("() => { window.__siuaRetryPending = true; }"); }
-            catch (PlaywrightException) { /* 文档可能已在切换，后续按导航结果等待。 */ }
-        }
-
-        var navigating = 0;
-        void OnRequest(object? sender, IRequest request)
-        {
-            try
-            {
-                if (request.IsNavigationRequest && watched.Contains(request.Frame))
-                    Interlocked.Exchange(ref navigating, 1);
-            }
-            catch (PlaywrightException) { /* Service Worker 等请求没有所属 frame。 */ }
-        }
-
-        page.Request += OnRequest;
-        try
-        {
-            var popup = page.Locator("#workpop:visible");
-            await popup.Locator("#popok").ClickAsync(new() { Timeout = 5_000 }).WaitAsync(cancellationToken);
-            await popup.WaitForAsync(new() { State = WaitForSelectorState.Hidden, Timeout = 5_000 }).WaitAsync(cancellationToken);
-
-            var timer = Stopwatch.StartNew();
-            while (timer.ElapsedMilliseconds < 1_500 && Volatile.Read(ref navigating) == 0)
-                await Task.Delay(100, cancellationToken);
-            if (Volatile.Read(ref navigating) == 1)
-                await WaitForRetryPageAsync(cancellationToken);
-        }
-        finally { page.Request -= OnRequest; }
-    }
-
-    private async Task WaitForRetryPageAsync(CancellationToken cancellationToken)
-    {
-        var timer = Stopwatch.StartNew();
-        while (timer.ElapsedMilliseconds < 30_000)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
-            {
-                var outer = await TryGetContentFrameAsync(_container.Locator("iframe").First);
-                var inner = outer is null ? null : await TryGetTestContentFrameAsync(outer);
-                if (inner is { IsDetached: false } && await inner.EvaluateAsync<bool>("""
-                        () => !window.__siuaRetryPending && document.readyState !== 'loading' &&
-                            !!document.querySelector('div.TiMu.newTiMu, .testTit_status_complete')
-                        """))
-                    return;
-            }
-            catch (PlaywrightException) when (!_container.Page.IsClosed) { /* 导航期间旧文档会失效。 */ }
-            catch (TimeoutException) when (!_container.Page.IsClosed) { }
-            await Task.Delay(200, cancellationToken);
-        }
-        throw new TimeoutException("已确认重做，但重做页面未在 30 秒内加载出题目，已停止以避免漏题。");
+        var popup = _container.Page.Locator("#workpop:visible");
+        await popup.Locator("#popok").ClickAsync(new() { Timeout = 5_000 }).WaitAsync(cancellationToken);
+        await popup.WaitForAsync(new() { State = WaitForSelectorState.Hidden, Timeout = 5_000 }).WaitAsync(cancellationToken);
     }
 
     // false 表示平台明确要求重做；其它未知结果仍按原有逻辑超时停止。
@@ -214,7 +375,7 @@ public sealed class XxtChapterTest
                 var outer = await TryGetContentFrameAsync(_container.Locator("iframe").First);
                 if (outer is not null)
                 {
-                    var current = await TryGetTestContentFrameAsync(outer) ?? outer;
+                    var current = await TryGetContentFrameAsync(outer.Locator("iframe").First) ?? outer;
                     SubmissionStatus = await ReadSubmissionStatusAsync(current);
                     if (SubmissionStatus.Length > 0)
                     {
@@ -240,24 +401,6 @@ public sealed class XxtChapterTest
 
         throw new PlaywrightException(
             "已确认提交，但未检测到“已提交”“待批阅”或“已完成”状态。请检查页面提示或网络；已停止以避免重复提交或跳过测试。");
-    }
-
-    private static async Task<IFrame> GetRequiredTestContentFrameAsync(
-        IFrame outerFrame,
-        CancellationToken cancellationToken)
-    {
-        var preferred = outerFrame.Locator("iframe#frame_content").First;
-        var target = await preferred.CountAsync().WaitAsync(cancellationToken) > 0
-            ? preferred
-            : outerFrame.Locator("iframe").First;
-        return await GetRequiredContentFrameAsync(target, cancellationToken);
-    }
-
-    private static async Task<IFrame?> TryGetTestContentFrameAsync(IFrame outerFrame)
-    {
-        var preferred = outerFrame.Locator("iframe#frame_content").First;
-        var target = await preferred.CountAsync() > 0 ? preferred : outerFrame.Locator("iframe").First;
-        return await TryGetContentFrameAsync(target);
     }
 
     private static async Task<IFrame?> TryGetContentFrameAsync(ILocator locator)
@@ -288,6 +431,9 @@ public sealed class XxtChapterTest
                 const match = text.match(/^(?:(?:本次)?(?:章节测试|测试|作业))?(?:状态[:：]?)?(已提交|提交成功|已完成|已批阅|已批改|待批阅|待批改|等待批阅|待教师批阅)(?:[，,（(]?(?:待批阅|待批改|等待批阅|待教师批阅)[）)]?)?[。！!]?$/);
                 if (match) return match[1];
             }
+            // selectWorkQuestionYiPiYue is the graded review page; an answer row proves this attempt is submitted.
+            if (location.pathname.includes('/work/selectWorkQuestionYiPiYue') &&
+                document.querySelector('.TiMu .Py_answer')) return '已提交';
             return [...document.querySelectorAll('.testTit_status_complete')].some(visibleStatus) ? '已完成' : '';
         }
         """);
@@ -314,18 +460,40 @@ public sealed partial class XxtQuestion
     private readonly ILocator _container;
     private readonly List<XxtAnswerOption> _answers = [];
     private readonly List<BlankInput> _blanks = [];
+    private readonly string? _titleOverride;
+    private readonly string? _numberOverride;
+    private readonly string? _typeOverride;
+    private readonly IReadOnlyDictionary<string, string>? _sharedOptions;
+    private readonly bool _labelOnly;
+    private readonly List<ILocator> _matchSelects = [];
+    private string[] _matchValues = [];
+    private string _matchFieldId = string.Empty;
 
     private sealed record BlankInput(
         ILocator Input,
         bool RequiresEditor,
         string? FieldId = null,
-        string? MirrorId = null,
-        ILocator? EditorFrame = null,
-        ILocator? Mirror = null);
+        string? MirrorId = null);
 
     public XxtQuestion(ILocator container)
     {
         _container = container;
+    }
+
+    internal XxtQuestion(
+        ILocator container,
+        string title,
+        string number,
+        string type,
+        IReadOnlyDictionary<string, string>? sharedOptions = null,
+        bool labelOnly = false)
+    {
+        _container = container;
+        _titleOverride = title;
+        _numberOverride = number;
+        _typeOverride = type;
+        _sharedOptions = sharedOptions;
+        _labelOnly = labelOnly;
     }
 
     public string Title { get; private set; } = string.Empty;
@@ -337,55 +505,56 @@ public sealed partial class XxtQuestion
     public int BlankCount => IsFillInBlank ? _blanks.Count : 0;
     public int TextAnswerInputCount => IsTextAnswer ? _blanks.Count : 0;
     public IReadOnlyList<XxtAnswerOption> Answers => _answers;
-
-    /// <summary>重做页上每题的上次批改结果；true 对、false 错或半对、null 没有批改标记。</summary>
-    public bool? PreviousAttemptCorrect { get; private set; }
-
-    /// <summary>页面当前已选中的选项标号（重做页会保留上次的选择）。</summary>
-    public IReadOnlyList<string> PreviousSelection { get; private set; } = [];
-
-    /// <summary>上次已答对的选择题直接保留，不再调用 AI，也不改动选项。</summary>
-    public bool CanKeepPreviousAnswer =>
-        PreviousAttemptCorrect == true && !IsFillInBlank && !IsTextAnswer && _answers.Count > 0 &&
-        PreviousSelection.Count > 0 && (AllowsMultipleAnswers || PreviousSelection.Count == 1);
-
-    /// <summary>上次答错时附加给 AI 的提示，避免重做时原样交回错误答案。</summary>
-    public string? RetryHint => PreviousAttemptCorrect != false
-        ? null
-        : PreviousSelection.Count > 0
-            ? $"（提示：本题上次作答“{string.Join(string.Empty, PreviousSelection)}”已被判为错误，请重新分析，不要给出与之完全相同的答案）"
-            : "（提示：本题上次作答已被判为错误，请重新分析后作答）";
-
-    public async Task<IReadOnlyList<XxtAudioTarget>> DiscoverAudiosAsync(CancellationToken cancellationToken = default) =>
-        await XxtAudioPlayer.DiscoverTargetsAsync(_container, cancellationToken);
+    public bool IsMatching { get; private set; }
+    public int MatchRowCount => IsMatching ? _matchSelects.Count : 0;
+    public IReadOnlyList<string> MatchOptionValues => _matchValues;
 
     public async Task LoadAnswersAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         _answers.Clear();
         _blanks.Clear();
+        _matchSelects.Clear();
+        _matchValues = [];
         AllowsMultipleAnswers = false;
         IsFillInBlank = false;
         IsTextAnswer = false;
-        PreviousAttemptCorrect = null;
-        PreviousSelection = [];
-        var titleLocator = _container.Locator("div.Zy_TItle.clearfix").First;
-        await titleLocator.WaitForAsync();
-        Title = await titleLocator.InnerTextAsync();
-        var number = titleLocator.Locator("i").First;
-        Number = await number.CountAsync() > 0 ? (await number.InnerTextAsync()).Trim() : string.Empty;
-        PreviousAttemptCorrect = await ReadPreviousResultAsync();
+        IsMatching = false;
+        if (_titleOverride is not null)
+        {
+            Title = _titleOverride;
+            Number = _numberOverride ?? string.Empty;
+        }
+        else
+        {
+            var titleLocator = _container.Locator("div.Zy_TItle.clearfix").First;
+            await titleLocator.WaitForAsync();
+            Title = await titleLocator.InnerTextAsync();
+            var number = titleLocator.Locator("i").First;
+            Number = await number.CountAsync() > 0 ? (await number.InnerTextAsync()).Trim() : string.Empty;
+        }
 
         // 学习通题型 2 为填空题。题型字段缺失时再使用题干中的题型提示，
         // 避免把问答题、编辑器工具栏中的输入框当作填空。
-        var questionType = _container.Locator(
-            "input[type=hidden][name^=type i], input[type=hidden][id^=type i], " +
-            "input[type=hidden][name^=answertype i], input[type=hidden][id^=answertype i], " +
-            "input[type=hidden][name=questionType i]").First;
-        var type = await questionType.CountAsync() > 0
-            ? await questionType.GetAttributeAsync("value")
-            : await _container.GetAttributeAsync("data");
+        var type = _typeOverride;
+        if (type is null)
+        {
+            var questionType = _container.Locator(
+                "input[type=hidden][name^=type i], input[type=hidden][id^=type i], " +
+                "input[type=hidden][name^=answertype i], input[type=hidden][id^=answertype i], " +
+                "input[type=hidden][name=questionType i]").First;
+            type = await questionType.CountAsync() > 0
+                ? await questionType.GetAttributeAsync("value")
+                : await _container.GetAttributeAsync("data");
+        }
         QuestionType = type;
+        IsMatching = type == "11" ||
+            (string.IsNullOrWhiteSpace(type) && Title.Contains("连线题", StringComparison.Ordinal));
+        if (IsMatching)
+        {
+            await LoadMatchingAsync(cancellationToken);
+            return;
+        }
         IsFillInBlank = type == "2" ||
             (string.IsNullOrWhiteSpace(type) && Title.Contains("填空题", StringComparison.Ordinal));
         if (IsFillInBlank)
@@ -394,19 +563,69 @@ public sealed partial class XxtQuestion
             return;
         }
 
-        // 题型 4 为简答题，题型 8 为其它题：两者均为完整主观文本答案，不是填空，也不能把编辑器工具栏当成选项。
-        // 注意：题型 7（计算题）等其余未适配题型必须保持未识别状态，避免误填提交。
-        IsTextAnswer = type is "4" or "8" ||
+        // 其它题是一个完整文本答案，不是填空，也不能把编辑器工具栏当成选项。
+        // 题型 4 简答题与 8 其它题同为编辑器文本作答。
+        IsTextAnswer = type is "8" or "4" ||
             (string.IsNullOrWhiteSpace(type) && Title.Contains("简答题", StringComparison.Ordinal));
         if (IsTextAnswer)
         {
-            await LoadTextAnswerAsync(cancellationToken);
+            var scope = _container.Locator(".Zy_ulTk");
+            var fields = scope.Locator("textarea[id^=answer]");
+            var frames = scope.Locator(".edui-editor-iframeholder iframe, iframe[id^=ueditor_]");
+            await frames.First.WaitForAsync();
+            if (await fields.CountAsync() != 1 || await frames.CountAsync() != 1)
+                throw new PlaywrightException("其它题没有唯一的文本编辑器和答案字段，停止填写。");
+            await AddEditorBlankAsync(frames.First, await fields.First.GetAttributeAsync("id"), null, cancellationToken);
+            return;
+        }
+
+        // 判断题优先按 role=radio 布局解析；部分题库仍渲染成普通 A/B 选项，交给通用逻辑兜底。
+        if (type == "3" || Title.Contains("判断题", StringComparison.Ordinal))
+        {
+            var options = _container.Locator("ul.Zy_ulBottom > li[role=radio]");
+            var optionCount = await options.CountAsync();
+            if (optionCount == 2)
+            {
+                for (var index = 0; index < optionCount; index++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var option = options.Nth(index);
+                    var text = (await option.Locator("label b").First.InnerTextAsync()).Trim();
+                    _answers.Add(new XxtAnswerOption(option.Locator("label").First, text, text));
+                }
+                return;
+            }
+        }
+
+        if (_labelOnly)
+        {
+            var labels = _container.Locator(".B-answerCon label");
+            var labelCount = await labels.CountAsync();
+            for (var index = 0; index < labelCount; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var label = labels.Nth(index);
+                var markerElement = label.Locator("span.num_option").First;
+                if (await markerElement.CountAsync() == 0)
+                    continue;
+                var marker = (await markerElement.GetAttributeAsync("data") ??
+                    await markerElement.InnerTextAsync()).Trim().ToUpperInvariant();
+                if (marker.Length != 1 || marker[0] is < 'A' or > 'H')
+                    continue;
+                var text = _sharedOptions is not null && _sharedOptions.TryGetValue(marker, out var shared)
+                    ? shared
+                    : marker;
+                _answers.Add(new XxtAnswerOption(label, marker, text));
+            }
             return;
         }
 
         // 其余未适配题型不能按选择题处理。
         if (!string.IsNullOrWhiteSpace(type) && type is not ("0" or "1" or "3"))
+        {
+            await DumpUnknownQuestionAsync(type, cancellationToken);
             return;
+        }
 
         AllowsMultipleAnswers = type == "1" || Title.Contains("多选题", StringComparison.Ordinal);
 
@@ -430,7 +649,10 @@ public sealed partial class XxtQuestion
             var answerText = (await answer.InnerTextAsync()).Trim();
             if (await marker.CountAsync() > 0)
             {
-                _answers.Add(new XxtAnswerOption(label, (await marker.InnerTextAsync()).Trim(), answerText));
+                var markerText = (await marker.InnerTextAsync()).Trim();
+                _answers.Add(type == "3"
+                    ? new XxtAnswerOption(label, answerText, answerText)
+                    : new XxtAnswerOption(label, markerText, answerText));
             }
             else if (labelText.Length == 1 && labelText[0] is >= 'A' and <= 'H')
             {
@@ -442,192 +664,193 @@ public sealed partial class XxtQuestion
                 _answers.Add(new XxtAnswerOption(label, answerText, labelText));
             }
         }
-
-        var previous = new List<string>();
-        foreach (var option in _answers)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (await ReadSelectedAsync(option) == true)
-                previous.Add(option.Marker);
-        }
-        PreviousSelection = previous;
     }
 
-    // 重做页在每题下方展示“我的答案”和对错图标（marking_dui / marking_cuo）。
-    private Task<bool?> ReadPreviousResultAsync() => _container.EvaluateAsync<bool?>("""
-        node => {
-            const root = node.closest('.singleQuesId') || node;
-            const box = root.querySelector('.newAnswerBx');
-            if (!box) return null;
-            if (box.querySelector('.marking_cuo, .marking_bandui, .marking_bdui, .marking_half')) return false;
-            if (box.querySelector('.marking_dui')) return true;
-            return null;
+    // 未知题型只写结构诊断，供后续适配；不记录题干正文，避免把课程内容落盘。
+    private async Task DumpUnknownQuestionAsync(string? type, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var structure = await _container.EvaluateAsync<string>("""
+                element => {
+                    const tags = [...element.querySelectorAll('input, textarea, li, label, a, iframe')]
+                        .slice(0, 80)
+                        .map(node => [node.tagName, node.className, node.getAttribute('role'),
+                            node.getAttribute('type'), node.getAttribute('name'), node.getAttribute('id')])
+                    return JSON.stringify({ cls: element.className, data: element.getAttribute('data'), tags })
+                }
+                """).WaitAsync(cancellationToken);
+            var path = Path.Combine(AppContext.BaseDirectory, "Log", $"QuestionDump-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.AppendAllTextAsync(path,
+                $"类型={type}{Environment.NewLine}{structure}{Environment.NewLine}", new UTF8Encoding(false),
+                cancellationToken);
         }
-        """);
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException or IOException)
+        {
+        }
+    }
 
-    /// <summary>
-    /// 把选项状态调整为恰好等于目标答案。重做页会保留上次的选择，而学习通的 addChoice/addMultipleChoice
-    /// 会在再次点击时取消选中，所以只点击状态不一致的选项。状态无法读取时沿用原逻辑只点目标项。
-    /// </summary>
-    public async Task<bool> SelectOptionsAsync(
-        Func<XxtAnswerOption, bool> shouldSelect,
+    private async Task LoadMatchingAsync(CancellationToken cancellationToken)
+    {
+        var rows = _container.Locator("li.lineOption");
+        var rowCount = await rows.CountAsync();
+        if (rowCount == 0)
+            throw new PlaywrightException("连线题没有识别到待匹配行，停止答题。");
+
+        var firstSelect = rows.First.Locator("select").First;
+        await firstSelect.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Attached });
+        _matchValues = await firstSelect.EvaluateAsync<string[]>("""
+            select => [...select.options].map(option => option.value)
+                .filter(value => value && value.trim().length > 0)
+            """);
+        if (_matchValues.Length == 0)
+            throw new PlaywrightException("连线题下拉框没有可选项，停止答题。");
+
+        for (var index = 0; index < rowCount; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var select = rows.Nth(index).Locator("select").First;
+            if (await select.CountAsync() == 0)
+                throw new PlaywrightException($"连线题第 {index + 1} 行没有下拉框，停止答题。");
+            _matchSelects.Add(select);
+        }
+
+        var field = _container.Locator("input[type=hidden][id^=answer]").First;
+        _matchFieldId = await field.CountAsync() > 0
+            ? await field.GetAttributeAsync("id") ?? string.Empty
+            : string.Empty;
+
+        var leftItems = _container.Locator("ul.firstUlList li:not(.groupTitile)");
+        var rightItems = _container.Locator("ul.secondUlList li:not(.groupTitile)");
+        var left = new List<string>();
+        var right = new List<string>();
+        for (var index = 0; index < await leftItems.CountAsync(); index++)
+            left.Add((await leftItems.Nth(index).InnerTextAsync()).Trim());
+        for (var index = 0; index < await rightItems.CountAsync(); index++)
+            right.Add((await rightItems.Nth(index).InnerTextAsync()).Trim());
+        Title += $"\n第一组：{string.Join("；", left)}\n第二组：{string.Join("；", right)}" +
+            $"\n请按第一组第 1 到第 {rowCount} 项的顺序，从第二组标号 [{string.Join(",", _matchValues)}] 中选择匹配项。";
+    }
+
+    public async Task FillMatchingAsync(
+        IReadOnlyList<string> values,
         CancellationToken cancellationToken = default)
     {
-        var desired = _answers.Select(shouldSelect).ToArray();
-        if (!AllowsMultipleAnswers)
-        {
-            // 单选题与原来“依次点击、最后一项生效”的结果保持一致。
-            var last = Array.LastIndexOf(desired, true);
-            for (var index = 0; index < desired.Length; index++)
-                desired[index] = index == last;
-        }
-        if (!desired.Contains(true))
-            return false;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!IsMatching || _matchSelects.Count == 0 || values.Count != _matchSelects.Count)
+            throw new PlaywrightException(
+                $"连线题答案数量不匹配：识别到 {_matchSelects.Count} 行，收到 {values.Count} 个答案。");
+        if (values.Any(value => !_matchValues.Contains(value, StringComparer.OrdinalIgnoreCase)))
+            throw new PlaywrightException("连线题答案包含不存在的选项标号，停止填写。");
 
-        for (var index = 0; index < _answers.Count; index++)
+        for (var index = 0; index < _matchSelects.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var selected = await ReadSelectedAsync(_answers[index]);
-            if (selected == desired[index])
-                continue;
-            // 单选题选中目标即会清除其它项，不能再点旧项（那会打乱状态）。
-            if (!desired[index] && (selected is null || !AllowsMultipleAnswers))
-                continue;
-            await _answers[index].Target.ClickAsync().WaitAsync(cancellationToken);
+            var expected = values[index].Trim().ToUpperInvariant();
+            var error = await _matchSelects[index].EvaluateAsync<string?>("""
+                (select, args) => {
+                    const view = select.ownerDocument.defaultView;
+                    const option = [...select.options].find(item =>
+                        item.value.trim().toUpperCase() === args.expected);
+                    if (!option) return '连线题下拉框缺少选项 ' + args.expected;
+                    const row = select.closest('li.lineOption') || select.closest('.lineOption');
+                    if (row && !row.getAttribute('index'))
+                        row.setAttribute('index', String(args.index + 1));
+                    select.setAttribute('value', option.value);
+                    select.value = option.value;
+                    if (typeof view.jQuery === 'function') view.jQuery(select).trigger('change');
+                    else select.dispatchEvent(new view.Event('change', { bubbles: true }));
+                    if (select.value.trim().toUpperCase() !== args.expected)
+                        return '连线题第 ' + (args.index + 1) + ' 行选择后状态不一致。';
+                    return null;
+                }
+                """, new { expected, index });
+            if (error is not null)
+                throw new PlaywrightException(error);
         }
 
-        for (var attempt = 0; ; attempt++)
-        {
-            var states = new bool?[_answers.Count];
-            for (var index = 0; index < _answers.Count; index++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                states[index] = await ReadSelectedAsync(_answers[index]);
+        var syncError = await _container.EvaluateAsync<string?>("""
+            element => {
+                const view = element.ownerDocument.defaultView;
+                if (typeof view.setConnLineAnswer === 'function') {
+                    view.setConnLineAnswer();
+                    return null;
+                }
+
+                const rows = [...element.querySelectorAll('li.lineOption')];
+                const answer = rows.map((row, index) => {
+                    const select = row.querySelector('select');
+                    return {
+                        name: row.getAttribute('index') || String(index + 1),
+                        content: select?.getAttribute('value') || select?.value || ''
+                    };
+                });
+                const field = element.querySelector('input[type=hidden][id^=answer]');
+                if (!field) return '没有找到连线题的答案汇总字段。';
+                field.value = JSON.stringify(answer);
+                return null;
             }
-            // 读不出任何选中项说明该布局的表单格式无法解析，沿用原逻辑信任点击结果，避免误停。
-            if (!states.Contains(true))
-                return true;
-            var mismatch = -1;
-            for (var index = 0; index < states.Length && mismatch < 0; index++)
-            {
-                if (states[index] is { } state && state != desired[index])
-                    mismatch = index;
-            }
-            if (mismatch < 0)
-                return true;
-            // 部分页面在 setTimeout 中才回写表单字段，稍等后再确认一次。
-            if (attempt == 0)
-            {
-                await Task.Delay(400, cancellationToken);
-                continue;
-            }
-            throw new PlaywrightException($"选项 {_answers[mismatch].Marker} 的选中状态与答案不一致，已停止提交。");
-        }
-    }
+            """);
+        if (syncError is not null)
+            throw new PlaywrightException(syncError);
 
-    private async Task LoadTextAnswerAsync(CancellationToken cancellationToken)
-    {
-        var ulTk = _container.Locator(".Zy_ulTk");
-        var scope = await ulTk.CountAsync().WaitAsync(cancellationToken) > 0 ? ulTk : _container;
-        var answerFields = scope.Locator("textarea[id^=answer], textarea[name^=answer]");
-        var frames = scope.Locator(".edui-editor-iframeholder iframe, iframe[id^=ueditor_]");
-        var editorContainers = scope.Locator(".edui-editor, .edui-editor-iframeholder");
-
-        if (await frames.CountAsync().WaitAsync(cancellationToken) > 0 ||
-            await editorContainers.CountAsync().WaitAsync(cancellationToken) > 0)
-        {
-            var mirror = scope.Locator(".InpDIV").First;
-            var hasMirror = await mirror.CountAsync().WaitAsync(cancellationToken) > 0;
-            if (hasMirror)
-                await ActivateBlankEditorAsync(frames.First, mirror, cancellationToken);
-            else
-                await frames.First.WaitForAsync().WaitAsync(cancellationToken);
-
-            if (await answerFields.CountAsync().WaitAsync(cancellationToken) != 1 ||
-                await frames.CountAsync().WaitAsync(cancellationToken) != 1)
-                throw new PlaywrightException("简答题/其它题没有唯一的文本编辑器和答案字段，停止填写。");
-
-            await AddEditorBlankAsync(
-                frames.First,
-                await answerFields.First.GetAttributeAsync("id"),
-                null,
-                cancellationToken,
-                hasMirror ? mirror : null);
+        if (_matchFieldId.Length == 0)
             return;
-        }
-
-        var visibleTextareas = await CollectWritableTextareasAsync(answerFields, cancellationToken);
-        if (visibleTextareas.Count == 0)
-            visibleTextareas = await CollectWritableTextareasAsync(scope.Locator("textarea"), cancellationToken);
-
-        if (visibleTextareas.Count != 1)
-            throw new PlaywrightException("简答题/其它题没有唯一的文本答题框，停止填写。");
-
-        var target = visibleTextareas[0];
-        _blanks.Add(new BlankInput(target, false, await target.GetAttributeAsync("id")));
-    }
-
-    private static async Task<List<ILocator>> CollectWritableTextareasAsync(
-        ILocator candidates,
-        CancellationToken cancellationToken)
-    {
-        var results = new List<ILocator>();
-        var count = await candidates.CountAsync().WaitAsync(cancellationToken);
-        for (var index = 0; index < count; index++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var candidate = candidates.Nth(index);
-            if (!await candidate.IsVisibleAsync().WaitAsync(cancellationToken))
-                continue;
-            var writable = await candidate.EvaluateAsync<bool>("""
-                element => !element.disabled && !element.readOnly &&
-                    !element.closest('.Zy_TItle, .edui-toolbar, .edui-editor-toolbarbox, .edui-popup, .edui-dialog, .latex-inline-pop')
-                """).WaitAsync(cancellationToken);
-            if (writable)
-                results.Add(candidate);
-        }
-        return results;
+        var fieldError = await _container.EvaluateAsync<string?>("""
+            (element, args) => {
+                const field = element.ownerDocument.getElementById(args.fieldId);
+                if (!field || typeof field.value !== 'string')
+                    return '没有找到连线题的答案汇总字段。';
+                const value = field.value.trim();
+                if (!value) return '连线题选择后答案汇总字段仍为空，页面可能未同步。';
+                return null;
+            }
+            """, new { fieldId = _matchFieldId });
+        if (fieldError is not null)
+            throw new PlaywrightException(fieldError);
     }
 
     private async Task LoadBlanksAsync(CancellationToken cancellationToken)
     {
-        var sizes = _container.Locator("input[type=hidden][name^=tiankongsize]");
-        var blankItems = _container.Locator(".Zy_ulTk .blankItemDiv");
-        var (expectedCount, invalid) = await ReadDeclaredBlankCountAsync(sizes, cancellationToken);
-        var itemCount = await blankItems.CountAsync().WaitAsync(cancellationToken);
-        if (invalid && !await HasNumberedBlankItemsAsync(blankItems, cancellationToken))
-            throw new PlaywrightException("填空题的空格数量字段无效，且没有可确认的连续编号答题区，停止填写。");
+        var size = _container.Locator("input[type=hidden][name^=tiankongsize]").First;
+        int? expectedCount = null;
+        if (await size.CountAsync() > 0)
+        {
+            if (!int.TryParse(await size.GetAttributeAsync("value"), out var count) || count <= 0)
+                throw new PlaywrightException("填空题的空格数量字段无效，停止填写。");
+            expectedCount = count;
+        }
 
-        if (itemCount > 0 ||
+        var blankItems = _container.Locator(".Zy_ulTk .blankItemDiv");
+        if (await blankItems.CountAsync() > 0 ||
             (expectedCount.HasValue && await _container.Locator(".Zy_ulTk").CountAsync() > 0))
         {
             if (expectedCount.HasValue)
                 await blankItems.Nth(expectedCount.Value - 1).WaitForAsync(new LocatorWaitForOptions
                 {
                     State = WaitForSelectorState.Attached
-                }).WaitAsync(cancellationToken);
+                });
 
-            var count = await blankItems.CountAsync().WaitAsync(cancellationToken);
+            var count = await blankItems.CountAsync();
             for (var index = 0; index < count; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var item = blankItems.Nth(index);
-                var fields = item.Locator("textarea[id^=answerEditor]");
+                var field = item.Locator("textarea[id^=answerEditor]").First;
                 var mirror = item.Locator(".InpDIV").First;
-                var fieldCount = await fields.CountAsync().WaitAsync(cancellationToken);
-                if (fieldCount > 0)
+                if (await field.CountAsync() > 0)
                 {
-                    var frames = item.Locator(".edui-editor-iframeholder iframe, iframe[id^=ueditor_]");
-                    if (fieldCount != 1)
-                        throw new PlaywrightException($"填空题第 {index + 1} 个空有多个提交字段，停止填写。");
-                    await ActivateBlankEditorAsync(frames.First, mirror, cancellationToken);
-                    if (await frames.CountAsync().WaitAsync(cancellationToken) != 1)
-                        throw new PlaywrightException($"填空题第 {index + 1} 个空没有唯一的编辑器，停止填写。");
+                    var editorFrame = item.Locator(".edui-editor-iframeholder iframe, iframe[id^=ueditor_]").First;
+                    // 未激活的编辑器可能先显示答案预览，点击该空后才创建/显示 iframe。
+                    if (!await editorFrame.IsVisibleAsync() && await mirror.IsVisibleAsync())
+                        await mirror.ClickAsync();
+                    await editorFrame.WaitForAsync();
                     await AddEditorBlankAsync(
-                        frames.First,
-                        await fields.First.GetAttributeAsync("id"),
+                        editorFrame,
+                        await field.GetAttributeAsync("id"),
                         await mirror.CountAsync() > 0 ? await mirror.GetAttributeAsync("id") : null,
-                        cancellationToken, mirror);
+                        cancellationToken);
                 }
                 else
                 {
@@ -643,51 +866,8 @@ public sealed partial class XxtQuestion
             await LoadBlankControlsAsync(_container, cancellationToken);
         }
 
-        if (invalid)
-        {
-            // 编辑器激活期间可能补齐数量字段或增减答题区，重新核对后再交给答题流程。
-            var (updatedCount, _) = await ReadDeclaredBlankCountAsync(sizes, cancellationToken);
-            expectedCount = updatedCount;
-            if (await blankItems.CountAsync().WaitAsync(cancellationToken) != BlankCount ||
-                !await HasNumberedBlankItemsAsync(blankItems, cancellationToken))
-                throw new PlaywrightException("填空题答题区在加载期间发生变化，停止填写。");
-        }
         if (expectedCount.HasValue && expectedCount.Value != BlankCount)
-            throw new PlaywrightException($"填空题声明 {expectedCount} 个空，实际识别到 {BlankCount} 个答题框，停止填写。");
-    }
-
-    private static async Task<(int? Count, bool Invalid)> ReadDeclaredBlankCountAsync(
-        ILocator fields, CancellationToken cancellationToken)
-    {
-        var values = await fields.EvaluateAllAsync<string[]>("fields => fields.map(field => field.value)")
-            .WaitAsync(cancellationToken);
-        int? count = null;
-        foreach (var value in values)
-        {
-            if (!int.TryParse(value, out var candidate) || candidate <= 0) continue;
-            if (count.HasValue && count != candidate)
-                throw new PlaywrightException("填空题有多个互相冲突的空格数量字段，停止填写。");
-            count = candidate;
-        }
-        return (count, values.Length > 0 && !count.HasValue);
-    }
-
-    private static Task<bool> HasNumberedBlankItemsAsync(ILocator items, CancellationToken cancellationToken) =>
-        items.EvaluateAllAsync<bool>("""
-            items => items.length > 0 && items.every((item, index) => {
-                const label = item.querySelector(':scope > .tiankong');
-                const number = /^\s*第\s*(\d+)\s*空\s*[:：]?\s*$/.exec(label?.textContent || '');
-                return number !== null && Number(number[1]) === index + 1;
-            })
-            """).WaitAsync(cancellationToken);
-
-    private static async Task ActivateBlankEditorAsync(ILocator frame, ILocator mirror, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        // 只有当前空的编辑器可见时，通过该空的预览区重新激活。
-        if (!await frame.IsVisibleAsync() && await mirror.IsVisibleAsync())
-            await mirror.ClickAsync().WaitAsync(cancellationToken);
-        await frame.WaitForAsync().WaitAsync(cancellationToken);
+            throw new PlaywrightException($"填空题声明 {expectedCount} 个空，但只识别到 {BlankCount} 个答题框，停止填写。");
     }
 
     private async Task LoadBlankControlsAsync(ILocator scope, CancellationToken cancellationToken)
@@ -730,8 +910,7 @@ public sealed partial class XxtQuestion
         ILocator iframe,
         string? fieldId,
         string? mirrorId,
-        CancellationToken cancellationToken,
-        ILocator? mirror = null)
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var handle = await iframe.ElementHandleAsync();
@@ -749,7 +928,7 @@ public sealed partial class XxtQuestion
                     typeof editor.sync === 'function')
             """);
         cancellationToken.ThrowIfCancellationRequested();
-        _blanks.Add(new BlankInput(frame.Locator("body"), true, fieldId, mirrorId, iframe, mirror));
+        _blanks.Add(new BlankInput(frame.Locator("body"), true, fieldId, mirrorId));
     }
 
     public async Task FillBlanksAsync(
@@ -767,7 +946,7 @@ public sealed partial class XxtQuestion
     public async Task FillTextAnswerAsync(string answer, CancellationToken cancellationToken = default)
     {
         if (!IsTextAnswer || TextAnswerInputCount != 1)
-            throw new PlaywrightException("学习通简答题/其它题没有唯一的文本答题框，停止填写。");
+            throw new PlaywrightException("学习通其它题没有唯一的文本答题框，停止填写。");
         await FillInputsAsync([answer], cancellationToken);
     }
 
@@ -789,9 +968,25 @@ public sealed partial class XxtQuestion
             var blank = _blanks[index];
             if (onlyMismatches && await BlankMatchesAsync(blank, answers[index]))
                 continue;
-            if (blank.EditorFrame is not null && blank.Mirror is not null)
-                await ActivateBlankEditorAsync(blank.EditorFrame, blank.Mirror, cancellationToken);
-            await blank.Input.FillAsync(answers[index]);
+            if (blank.RequiresEditor)
+            {
+                // 同一页面只有一个 UEditor 可见；其余编辑器直接写内容，避免 fill 的可见性检查超时。
+                await blank.Input.EvaluateAsync("""
+                    (element, answer) => {
+                        const view = element.ownerDocument.defaultView;
+                        element.focus();
+                        element.innerHTML = '';
+                        element.textContent = answer;
+                        const EventType = view.Event;
+                        for (const name of ['input', 'change', 'keyup', 'blur'])
+                            element.dispatchEvent(new EventType(name, { bubbles: true }));
+                    }
+                    """, answers[index]);
+            }
+            else
+            {
+                await blank.Input.FillAsync(answers[index]);
+            }
             // fill 会触发 input，但部分页面在 change/blur 或 UEditor contentchange
             // 时才保存答案。富文本必须同步并检查真实表单值，不能只改 iframe DOM。
             var error = await blank.Input.EvaluateAsync<string?>("""
@@ -865,8 +1060,12 @@ public sealed partial class XxtQuestion
         // 可见性等待与截图共用预算，避免两个步骤各等待 10 秒。
         const int timeout = 10_000;
         var timer = Stopwatch.StartNew();
-        // 文本题只截取题干，编辑器工具栏及已有答案不应混入 OCR。
-        var target = IsFillInBlank || IsTextAnswer ? _container.Locator("div.Zy_TItle.clearfix").First : _container;
+        // 顶层填空题/文本题只截题干；组题子题没有 .Zy_TItle，直接截自己的容器。
+        var target = _titleOverride is not null
+            ? _container
+            : IsFillInBlank || IsTextAnswer
+                ? _container.Locator("div.Zy_TItle.clearfix").First
+                : _container;
         await target.WaitForAsync(new LocatorWaitForOptions
         {
             State = WaitForSelectorState.Visible,

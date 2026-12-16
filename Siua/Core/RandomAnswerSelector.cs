@@ -47,4 +47,22 @@ internal static class RandomAnswerSelector
             : 1;
         return indexes[..selectedCount];
     }
+
+    public static IReadOnlyList<string> Matching(int rowCount, IReadOnlyList<string> optionValues)
+    {
+        if (rowCount <= 0 || optionValues.Count == 0)
+            return [];
+
+        var pool = optionValues.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        for (var index = pool.Length - 1; index > 0; index--)
+        {
+            var swapIndex = Random.Shared.Next(index + 1);
+            (pool[index], pool[swapIndex]) = (pool[swapIndex], pool[index]);
+        }
+
+        var result = new string[rowCount];
+        for (var index = 0; index < rowCount; index++)
+            result[index] = pool[index % pool.Length];
+        return result;
+    }
 }

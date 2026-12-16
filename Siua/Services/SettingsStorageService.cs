@@ -66,34 +66,65 @@ internal sealed class SettingsStorageService
         await _writeLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            await File.WriteAllTextAsync(
-                    TemporaryFilePath,
-                    json,
-                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
-                .ConfigureAwait(false);
-
-            if (File.Exists(SettingsFilePath))
+            for (var attempt = 1; ; attempt++)
             {
-                File.Replace(TemporaryFilePath, SettingsFilePath, BackupFilePath, ignoreMetadataErrors: true);
-            }
-            else
-            {
-                File.Move(TemporaryFilePath, SettingsFilePath);
-            }
+                try
+                {
+                    await File.WriteAllTextAsync(
+                            TemporaryFilePath,
+                            json,
+                            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
+                        .ConfigureAwait(false);
 
-            LastError = null;
-            LastException = null;
-        }
-        catch (Exception exception)
-        {
-            LastError = exception.Message;
-            LastException = exception;
-            Debug.WriteLine($"Save settings failed: {exception}");
+                    if (File.Exists(SettingsFilePath))
+                    {
+                        File.Replace(TemporaryFilePath, SettingsFilePath, BackupFilePath, ignoreMetadataErrors: true);
+                    }
+                    else
+                    {
+                        File.Move(TemporaryFilePath, SettingsFilePath);
+                    }
+
+                    LastError = null;
+                    LastException = null;
+                    break;
+                }
+                catch (Exception exception) when (
+                    attempt == 1 && exception is IOException or UnauthorizedAccessException)
+                {
+                    // 杀毒软件、同步盘等可能短暂占用文件，稍后重试一次。
+                    await Task.Delay(300).ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    LastError = exception.Message;
+                    LastException = exception;
+                    WriteSaveErrorLog(exception);
+                    break;
+                }
+            }
         }
         finally
         {
             DeleteTemporaryFile();
             _writeLock.Release();
+        }
+    }
+
+    private void WriteSaveErrorLog(Exception exception)
+    {
+        Debug.WriteLine($"Save settings failed: {exception}");
+        // 保存失败此前完全静默，落地一份错误便于定位“课程增删不生效”。
+        try
+        {
+            File.AppendAllText(
+                Path.Combine(StorageDirectory, "settings-save-error.log"),
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {exception}\n",
+                new UTF8Encoding(false));
+        }
+        catch
+        {
+            // 记录失败不应再掩盖原始错误。
         }
     }
 

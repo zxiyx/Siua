@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
@@ -12,6 +13,7 @@ public sealed partial class XxtQuestion
 {
     private string[]? _randomText;
     private int[]? _randomSelection;
+    private string[]? _randomMatching;
     private string[] _randomOptionKeys = [];
 
     public async Task PrepareRandomAnswerAsync(CancellationToken cancellationToken)
@@ -21,6 +23,11 @@ public sealed partial class XxtQuestion
         while (timer.ElapsedMilliseconds < 10_000)
         {
             await LoadAnswersAsync(cancellationToken);
+            if (IsMatching && MatchRowCount > 0 && MatchOptionValues.Count > 0)
+            {
+                _randomMatching = RandomAnswerSelector.Matching(MatchRowCount, MatchOptionValues).ToArray();
+                return;
+            }
             if ((IsFillInBlank || IsTextAnswer) && _blanks.Count > 0)
             {
                 _randomText = RandomAnswerSelector.FillBlanks(_blanks.Count).ToArray();
@@ -48,7 +55,9 @@ public sealed partial class XxtQuestion
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                if (_randomText is not null)
+                if (_randomMatching is not null)
+                    await FillMatchingAsync(_randomMatching, cancellationToken);
+                else if (_randomText is not null)
                     await FillInputsAsync(_randomText, cancellationToken, onlyMismatches: true);
                 else if (_randomSelection is { Length: > 0 })
                 {
@@ -88,6 +97,19 @@ public sealed partial class XxtQuestion
 
     private async Task<bool> RandomAnswerMatchesAsync()
     {
+        if (_randomMatching is not null)
+        {
+            for (var index = 0; index < _matchSelects.Count; index++)
+            {
+                var actual = await _matchSelects[index].EvaluateAsync<string>(
+                    "select => (select.value || '').trim().toUpperCase()");
+                if (!string.Equals(actual, _randomMatching[index].Trim().ToUpperInvariant(),
+                        StringComparison.Ordinal))
+                    return false;
+            }
+            return true;
+        }
+
         if (_randomText is not null)
         {
             for (var index = 0; index < _blanks.Count; index++)
@@ -101,12 +123,31 @@ public sealed partial class XxtQuestion
         return true;
     }
 
-    private Task<string[]> ReadOptionKeysAsync() => _container.EvaluateAsync<string[]>("""
-        node => [...node.querySelectorAll('li')]
-            .filter(item => item.querySelector('label') && item.querySelector('a'))
-            .map(item => JSON.stringify([item.querySelector('label').textContent,
-                item.querySelector('a').textContent, item.querySelector('.num_option')?.getAttribute('data')]))
-        """);
+    private async Task<string[]> ReadOptionKeysAsync()
+    {
+        var keys = new List<string>(_answers.Count);
+        foreach (var answer in _answers)
+        {
+            keys.Add(await answer.Target.EvaluateAsync<string>("""
+                target => {
+                    const normalize = value => (value || '').replace(/\s+/g, ' ').trim();
+                    const item = target.closest('li') || target;
+                    const marker = item.querySelector('.num_option');
+                    const optionText = item.querySelector('a')?.innerText ||
+                        item.querySelector('.examquestions-answer')?.innerText || '';
+                    const input = item.querySelector('input[type=radio], input[type=checkbox], input[type=hidden]');
+                    return JSON.stringify([
+                        marker?.getAttribute('data') || normalize(marker?.innerText) || normalize(target.innerText),
+                        normalize(optionText),
+                        normalize(input?.value),
+                        normalize(input?.name),
+                        normalize(item.className)
+                    ]);
+                }
+                """));
+        }
+        return keys.ToArray();
+    }
 
     public async Task VerifyRandomAnswerAsync(CancellationToken cancellationToken)
     {

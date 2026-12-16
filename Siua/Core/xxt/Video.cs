@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Playwright;
@@ -165,6 +169,63 @@ public sealed class XxtVideo
         return HasClass(await GetPlayerClassAsync(), EndedClass);
     }
 
+    /// <summary>读取本视频独立字幕，供章节测验作为答题上下文。</summary>
+    public async Task<string?> GetTranscriptAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var iframe = _container.Locator("iframe").First;
+            var mid = await iframe.GetAttributeAsync("mid");
+            var objectId = await iframe.GetAttributeAsync("objectid");
+            if (string.IsNullOrWhiteSpace(mid) || string.IsNullOrWhiteSpace(objectId))
+                return null;
+
+            var courseId = Regex.Match(_container.Page.Url, @"courseId=(\d+)").Groups[1].Value;
+            if (courseId.Length == 0)
+                return null;
+
+            var subtitleListUrl = "https://mooc1.chaoxing.com/mooc-ans/richvideo/allsubtitle" +
+                $"?mid={mid}&objectid={objectId}&courseid={courseId}";
+            var api = _container.Page.Context.APIRequest;
+            var listResponse = await api.GetAsync(subtitleListUrl);
+            if (!listResponse.Ok)
+                return null;
+
+            var tracks = JsonSerializer.Deserialize<List<SubtitleTrack>>(
+                await listResponse.TextAsync(),
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? [];
+            var srtUrl = tracks.FirstOrDefault(track => !string.IsNullOrWhiteSpace(track.Url))?.Url
+                ?? tracks.FirstOrDefault(track => !string.IsNullOrWhiteSpace(track.SrtUrl))?.SrtUrl;
+            if (string.IsNullOrWhiteSpace(srtUrl))
+                return null;
+
+            var srtResponse = await api.GetAsync(srtUrl);
+            if (!srtResponse.Ok)
+                return null;
+
+            return ParseSrt(await srtResponse.TextAsync());
+        }
+        catch (Exception exception) when (exception is PlaywrightException or TimeoutException or JsonException or UriFormatException)
+        {
+            return null;
+        }
+    }
+
+    private static string? ParseSrt(string srt)
+    {
+        var text = new List<string>();
+        foreach (var line in srt.TrimStart('\uFEFF').Replace("\r\n", "\n").Split('\n'))
+        {
+            var trimmed = line.Trim();
+            if (trimmed.Length == 0 || int.TryParse(trimmed, out _) || trimmed.Contains("-->"))
+                continue;
+            text.Add(trimmed);
+        }
+
+        var transcript = string.Join(" ", text);
+        return transcript.Length > 0 ? transcript : null;
+    }
+
     private async Task ResumeAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -270,4 +331,6 @@ public sealed class XxtVideo
 
     private ILocator GetBigPlayButton() =>
         _bigPlayButton ?? throw new InvalidOperationException("视频尚未初始化。");
+
+    private sealed record SubtitleTrack(string? Url, string? SrtUrl);
 }

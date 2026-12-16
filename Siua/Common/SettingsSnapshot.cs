@@ -24,7 +24,7 @@ internal sealed class SettingsSnapshot
     public int PopupTimeout { get; set; } = 1500;
     public double VideoPlayRate { get; set; } = 1.0;
     public bool RegionScreenshot { get; set; }
-    public bool AutoTest { get; set; }
+    public bool AutoTest { get; set; } = true;
     public bool RandomTest { get; set; }
     public bool EnableListeningTranscription { get; set; }
     public string AudioRecognitionProvider { get; set; } = string.Empty;
