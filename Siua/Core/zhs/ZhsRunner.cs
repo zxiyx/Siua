@@ -22,6 +22,10 @@ public sealed class ZhsRunner
     private readonly Pix2TextService _ocrService;
     private readonly AiControlService _aiControlService;
     private readonly OverlayInterceptor _overlayInterceptor;
+    private readonly AnsweringPolicy _answering;
+
+    private bool RandomTestActive => _answering.RandomTestActive;
+    private bool AnsweringEnabled => _answering.AnsweringEnabled;
 
     public ZhsRunner(
         IPage page,
@@ -36,6 +40,7 @@ public sealed class ZhsRunner
         _ocrService = ocrService;
         _aiControlService = aiControlService;
         _overlayInterceptor = new OverlayInterceptor(settings, logService, LearningPlatformCatalog.ZhiHuiShu);
+        _answering = new AnsweringPolicy(settings);
     }
 
     public async Task<bool> RunAsync(CancellationToken cancellationToken = default)
@@ -94,7 +99,7 @@ public sealed class ZhsRunner
 
                 if (chapter.HasTest)
                 {
-                    if (!_settings.AutoTest && !_settings.RandomTest)
+                    if (!AnsweringEnabled)
                     {
                         LogInfo("跳过章节测试");
                         continue;
@@ -233,7 +238,7 @@ public sealed class ZhsRunner
 
             LogInfo($"检测到 {questionCount} 道智慧树章节测试题");
             IReadOnlyDictionary<string, IReadOnlyList<ZhsAnswerOption>>? chapterAnswers = null;
-            if (_settings.RegionScreenshot && !_settings.RandomTest)
+            if (_settings.RegionScreenshot && !RandomTestActive)
             {
                 chapterAnswers = await AnswerChapterAsync(chapterTest, examPage, questionCount, cancellationToken);
                 if (chapterAnswers is null)
@@ -280,7 +285,7 @@ public sealed class ZhsRunner
                 if (!chapterTest.UsesModernExam)
                     savedAnswers.Add(question.Key, await question.ReadAnswerStateAsync());
                 processedCount++;
-                if (chapterAnswers is null && !_settings.RandomTest)
+                if (chapterAnswers is null && !RandomTestActive)
                     await Task.Delay(_settings.AiAnsweringInterval, cancellationToken);
                 var hasNextQuestion = await chapterTest.MoveNextOrSaveAsync(
                     examPage,
@@ -329,14 +334,10 @@ public sealed class ZhsRunner
         catch (Exception exception)
         {
             await LogErrorWithPageAsync(
-                $"智慧树章节测试处理失败，已关闭自动答题：{exception}",
+                $"智慧树章节测试处理失败，已停止本次答题：{exception}",
                 exception,
                 examPage ?? _page,
                 cancellationToken);
-            if (_settings.RandomTest)
-                _settings.RandomTest = false;
-            else
-                _settings.AutoTest = false;
             return false;
         }
         finally
@@ -363,7 +364,7 @@ public sealed class ZhsRunner
         int questionIndex,
         CancellationToken cancellationToken)
     {
-        if (_settings.RandomTest)
+        if (RandomTestActive)
             return await SelectRandomAnswersAsync(question, cancellationToken);
 
         await question.LoadAsync(cancellationToken);
@@ -465,21 +466,10 @@ public sealed class ZhsRunner
     }
 
     private bool DisableAutoTest(string message)
-    {
-        // 章节加载、切题、提交等共用流程也可能由随机答题触发。
-        if (_settings.RandomTest)
-            return DisableRandomTest(message.Replace("自动答题", "随机答题", StringComparison.Ordinal));
-        _settings.AutoTest = false;
-        LogError(message);
-        return false;
-    }
+        => _answering.Disable(message, LogError);
 
     private bool DisableRandomTest(string message)
-    {
-        _settings.RandomTest = false;
-        LogError(message);
-        return false;
-    }
+        => _answering.Disable(message, LogError);
 
     private void LogInfo(string message) =>
         _logService.AddLog(LogLevel.Info, LogSource, message);
